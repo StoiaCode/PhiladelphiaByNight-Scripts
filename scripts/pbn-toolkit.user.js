@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.22.2
+// @version      1.23.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.22.2';
+  const TK_VERSION = '1.23.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4703,7 +4703,7 @@
       { key: 'bat', label: 'A bat at midnight', type: 'toggle', default: true, preview: () => touchesApi?.bat() },
       { key: 'rolls', label: 'Botches flinch, three 10s bleed', type: 'toggle', default: true,
         preview: () => { touchesApi?.flinch(); setTimeout(() => touchesApi?.bleed(), 700); } },
-      { key: 'dawn', label: 'Dawn glow before 6 AM', type: 'toggle', default: true, preview: () => touchesApi?.dawnPreview() },
+      { key: 'dawn', label: 'Dawn: a glow, then the page burns at 6 AM', type: 'toggle', default: true, preview: () => touchesApi?.dawnPreview() },
     ],
     start(c) {
       const BAT = opt('touches', 'bat', true), ROLLS = opt('touches', 'rolls', true), DAWN = opt('touches', 'dawn', true);
@@ -4810,23 +4810,166 @@
         preview = start;
         const step = () => {
           if (preview !== start) return;
-          const t = (Date.now() - start) / 6000;
-          if (t >= 1.4) { preview = 0; tick(); return; }
-          setGlow(Math.min(1, t));
+          const t = (Date.now() - start) / 5000;
+          if (t >= 1) { burn(() => { preview = 0; tick(); }); return; }
+          setGlow(t);
           requestAnimationFrame(step);
         };
         step();
       }
 
-      touchesApi = { bat, flinch, bleed, dawnPreview };
+      // ---- 6 AM: the sun comes up and the page burns for a moment. A canvas
+      // over the window (the page itself is never touched):
+      //  - a burn front eats in from the edges along a noise map (a quarter of
+      //    the resolution, scaled up smoothly): a bright line at the very
+      //    front, glowing embers behind it, then char;
+      //  - flames are soft glowing particles rising off the front, yellow to
+      //    orange to red as they cool, drawn additively; plus sparks;
+      //  - then the char crumbles away like ash.
+      let burning = false;
+      // A soft round glow in one colour, drawn once and reused for every flame particle.
+      function glowSprite(r, g, b) {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 64;
+        const x = cv.getContext('2d');
+        const grd = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grd.addColorStop(0, `rgba(${r},${g},${b},1)`);
+        grd.addColorStop(0.4, `rgba(${r},${g},${b},0.45)`);
+        grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        x.fillStyle = grd;
+        x.fillRect(0, 0, 64, 64);
+        return cv;
+      }
+      let sprites = null;
+      function burn(done) {
+        if (burning) return;
+        if (calm()) { setGlow(0); done?.(); return; }
+        burning = true;
+        sprites = sprites || [glowSprite(255, 236, 170), glowSprite(255, 150, 40), glowSprite(220, 60, 15), glowSprite(120, 20, 8)];
+        const W = innerWidth, H = innerHeight, S = 4;
+        const w = Math.ceil(W / S), h = Math.ceil(H / S), N = w * h;
+        const cv = c.el('canvas', { className: 'pbn-burn' });
+        cv.width = W; cv.height = H;
+        const ctx = cv.getContext('2d');
+        const buf = document.createElement('canvas');
+        buf.width = w; buf.height = h;
+        const bctx = buf.getContext('2d');
+        const img = bctx.createImageData(w, h), px = img.data;
+
+        // Value noise in two octaves.
+        const grid = cells => {
+          const cell = w / cells, gw = cells + 2, gh = Math.ceil(h / cell) + 2;
+          return { cell, gw, g: Float32Array.from({ length: gw * gh }, Math.random) };
+        };
+        const sm = t => t * t * (3 - 2 * t);
+        const sample = (G, x, y) => {
+          const fx = x / G.cell, fy = y / G.cell, ix = fx | 0, iy = fy | 0, tx = sm(fx - ix), ty = sm(fy - iy);
+          const at = (u, v) => G.g[v * G.gw + u];
+          const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+          const bot = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+          return top + (bot - top) * ty;
+        };
+        const g1 = grid(8), g2 = grid(26), g3 = grid(60);
+        // field: where the page burns first (edges, the bottom most), roughened by noise.
+        const field = new Float32Array(N), ash = new Float32Array(N);
+        let lo = Infinity, hi = -Infinity;
+        const half = Math.min(w, h) / 2;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const edge = Math.min(1, Math.min(x, w - 1 - x, (h - 1 - y) * 0.55, y * 1.5) / half);
+          const v = 0.5 * edge + 0.5 * (0.6 * sample(g1, x, y) + 0.3 * sample(g2, x, y) + 0.1 * sample(g3, x, y));
+          field[i] = v; if (v < lo) lo = v; if (v > hi) hi = v;
+          ash[i] = 0.75 * sample(g2, x + 13, y + 7) + 0.25 * sample(g3, x + 3, y + 9);
+        }
+        for (let i = 0; i < N; i++) field[i] = (field[i] - lo) / (hi - lo);
+
+        const EDGE = 0.018, EMBER = 0.06;   // bright front line, glowing embers behind it
+        const T_BURN = 1600, T_HOLD = 1950, T_END = 3000;
+        const flames = [], sparks = [];
+        const t0 = performance.now();
+        let peaked = false;
+        document.body.append(cv);
+
+        const frame = now => {
+          const t = now - t0;
+          const k = Math.min(1, t / T_BURN);
+          const front = 1.1 * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2); // ease in and out
+          const reveal = t > T_HOLD ? Math.min(1.05, (t - T_HOLD) / (T_END - T_HOLD) * 1.05) : 0;
+          const feeding = t < T_HOLD;
+          if (!peaked && t >= T_BURN) { peaked = true; setGlow(0); } // the glow goes under the char
+          const band = [];
+          for (let i = 0; i < N; i++) {
+            const v = field[i], o = i * 4;
+            let r = 0, g = 0, b = 0, a = 0;
+            if (reveal && ash[i] < reveal) { /* crumbled away */ }
+            else if (v < front - EMBER) { // char
+              const grain = (ash[i] * 18) | 0;
+              r = 12 + grain; g = 7 + (grain >> 1); b = 5; a = 240;
+              if (reveal && ash[i] < reveal + 0.035) { const e = 1 - (ash[i] - reveal) / 0.035; r = 60 + 150 * e; g = 18 + 50 * e; b = 6; a = 230; } // crumbling edge still glows
+            } else if (v < front - EDGE) { // embers cooling into char
+              const e = (v - (front - EMBER)) / (EMBER - EDGE); // 0 at the char side, 1 at the front
+              const flick = 0.85 + 0.3 * ash[i];
+              r = (40 + 200 * e * e) * flick; g = (10 + 70 * e * e * e) * flick; b = 4; a = 245;
+            } else if (v < front) { // the front itself
+              const e = (front - v) / EDGE;
+              r = 255; g = 245 - 120 * e; b = 170 - 150 * e; a = 255;
+              if (feeding && (i % 3) === 0) band.push(i);
+            }
+            px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = a;
+          }
+          bctx.putImageData(img, 0, 0);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.clearRect(0, 0, W, H);
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(buf, 0, 0, W, H);
+
+          // Flames off the front: more where more of it burns.
+          const want = Math.min(60, (band.length / 12) | 0);
+          for (let n = 0; n < want; n++) {
+            const i = band[(Math.random() * band.length) | 0];
+            flames.push({ x: (i % w) * S + (Math.random() - 0.5) * S, y: ((i / w) | 0) * S, vx: (Math.random() - 0.5) * 0.6,
+              vy: -0.8 - Math.random() * 1.6, size: 10 + Math.random() * 18, life: 1, fade: 0.025 + Math.random() * 0.03 });
+          }
+          for (let s2 = 0; s2 < 4 && band.length; s2++) {
+            const i = band[(Math.random() * band.length) | 0];
+            sparks.push({ x: (i % w) * S, y: ((i / w) | 0) * S, vx: (Math.random() - 0.5) * 1.8, vy: -1.8 - Math.random() * 3.2,
+              life: 1, fade: 0.01 + Math.random() * 0.02, r: 0.8 + Math.random() * 1.4 });
+          }
+          ctx.globalCompositeOperation = 'lighter';
+          for (let j = flames.length - 1; j >= 0; j--) {
+            const f = flames[j];
+            f.x += f.vx + Math.sin((f.y + t) * 0.02) * 0.4; f.y += f.vy; f.vy -= 0.04; f.life -= f.fade;
+            if (f.life <= 0) { flames.splice(j, 1); continue; }
+            const spr = sprites[f.life > 0.75 ? 0 : f.life > 0.45 ? 1 : f.life > 0.2 ? 2 : 3];
+            const sz = f.size * (0.45 + 0.55 * f.life);
+            ctx.globalAlpha = Math.min(1, f.life * 1.4) * 0.45;
+            ctx.drawImage(spr, f.x - sz / 2, f.y - sz * 0.65, sz, sz * 1.3); // a little taller than wide
+          }
+          ctx.globalAlpha = 1;
+          for (let j = sparks.length - 1; j >= 0; j--) {
+            const sp = sparks[j];
+            sp.x += sp.vx + (Math.random() - 0.5) * 0.8; sp.y += sp.vy; sp.vy *= 0.99; sp.life -= sp.fade;
+            if (sp.life <= 0) { sparks.splice(j, 1); continue; }
+            ctx.fillStyle = `rgba(255, ${150 + 90 * sp.life | 0}, 60, ${sp.life})`;
+            ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, 6.283); ctx.fill();
+          }
+          if (t < T_END + 300 || flames.length || sparks.length) requestAnimationFrame(frame);
+          else { cv.remove(); burning = false; setGlow(0); done?.(); }
+        };
+        requestAnimationFrame(frame);
+      }
+
+      touchesApi = { bat, flinch, bleed, dawnPreview, burn };
 
       // ---- Triggers
       let lastGm = null, timer = null;
       function tick() {
         const gm = gameMin();
         if (BAT && lastGm !== null && lastGm >= 1380 && gm < 60 && !document.hidden) bat(); // just struck midnight
+        // 6 AM: the night ends (the clock jumps to 6 PM), and the page burns.
+        if (DAWN && lastGm !== null && lastGm >= 350 && lastGm < 360 && (gm < 350 || gm >= 360) && !document.hidden && !preview) burn();
         lastGm = gm;
-        if (!preview) setGlow(DAWN ? dawnLevel(gm) : 0);
+        if (!preview && !burning) setGlow(DAWN ? dawnLevel(gm) : 0);
       }
       const onRoll = e => {
         if (!ROLLS || document.hidden) return;
@@ -4842,6 +4985,7 @@
         .pbn-drip { position: fixed; z-index: 2400; pointer-events: none; width: 0; }
         .pbn-drip__trail { position: absolute; left: -1.5px; top: 0; width: 3px; border-radius: 0 0 2px 2px; background: linear-gradient(#4a0306, #7d0a0e); }
         .pbn-drip svg { position: absolute; left: 0; top: 0; display: block; filter: drop-shadow(0 1px 1px #000a); }
+        .pbn-burn { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2450; pointer-events: none; }
         .pbn-dawn {
           position: fixed; inset: 0; z-index: 2300; pointer-events: none; transition: box-shadow 2s linear;
           box-shadow: inset 0 0 calc(40px + 90px * var(--pbn-dawn, 0)) calc(4px + 26px * var(--pbn-dawn, 0)) rgba(255, 128, 40, calc(0.08 + 0.32 * var(--pbn-dawn, 0)));

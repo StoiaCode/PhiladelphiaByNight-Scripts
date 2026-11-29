@@ -538,7 +538,7 @@ A few small things, just for the look of it:
 - **A bat** flaps across the chat when the game clock strikes midnight.
 - **A botch** in one of your rolls makes the chat flinch.
 - **Three or more 10s** in one of your rolls run a few drops of blood down the chat.
-- **Dawn:** in the last 10 game minutes before 6 AM (20 real minutes), the edges of the screen glow warmer and warmer.
+- **Dawn:** in the last 10 game minutes before 6 AM (20 real minutes), the edges of the screen glow warmer and warmer. When the sun comes up, the page burns for a moment: a glowing edge eats in from the borders, flames and sparks rise off it, and the char crumbles away again after about three seconds.
 
 Each has its own switch in the toolkit panel; the faint ▸ at the end of a switch's line shows you what it looks like. The roll effects need the [Roll Log](#roll-log-toolkit-only) switched on. If your system is set to reduce motion, only the dawn glow shows.
 
