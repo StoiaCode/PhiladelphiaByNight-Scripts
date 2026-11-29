@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.23.0
+// @version      1.23.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.23.0';
+  const TK_VERSION = '1.23.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -3098,6 +3098,17 @@
           else if (shot) { const m = low.match(SHOT_SUBJECT); if (m) spans.push([0, m[1].length]); }
           const at = low.match(/ (?:looks at|whispers to) (.+?)\.$/);
           if (at && (known.has(keyOf(at[1])) || (shot && !/^(you|yourself|someone|nobody)$/.test(at[1])))) { const e = at.index + at[0].length - 1; spans.push([e - at[1].length, e]); }
+          // Anyone known, anywhere else in the line ("X hands something to Y.",
+          // "X gives Y a nod."): whole names only, longest first. Short names
+          // ("Ed") only in screenshot mode, where a missed one would show.
+          const free = (s, e) => spans.every(([a, b]) => e <= a || s >= b);
+          for (const key of keys) {
+            if (!shot && key.length < 4) continue;
+            for (let from = 0, i; (i = low.indexOf(key, from)) >= 0; from = i + 1) {
+              const e = i + key.length;
+              if ((i === 0 || /[\s(,"'“‘*]/.test(low[i - 1])) && (e === low.length || NAME_END.test(low[e])) && free(i, e)) spans.push([i, e]);
+            }
+          }
           spans.sort((a, b) => b[0] - a[0]).forEach(([s, e]) => wrapAt(map, s, e));
         });
         // <em>Among them, Name.</em> when peering into a room.
