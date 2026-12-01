@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.24.0
+// @version      1.24.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.24.0';
+  const TK_VERSION = '1.24.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5112,29 +5112,18 @@
   defineModule({
     id: 'timers',
     name: 'Timers & Stats',
-    description: 'When your next income comes, whether you got tonight\'s login XP, when you can learn or teach again, how long since each blood bond was fed, and playtime per character.',
+    description: 'When your next income comes, your weekly and nightly XP, when you can learn or teach again, how long since each blood bond was fed, and playtime per character.',
     actions: [{ label: 'Open timers & stats…', run: () => timersApi?.open() }],
     start(c) {
       // Read from the play page's own copy of your character (the game's
       // characterInfo). Only these fields, nothing else from it:
-      //   last_income_at, last_login_xp_day, cap_notice_reason, cap_notice_at,
-      //   last_learned_at, last_taught_at, blood_bonds[].{bonded_to, bond_level, bond_cap, last_bonded_at}.
+      //   last_income_at, last_learned_at, last_taught_at,
+      //   blood_bonds[].{bonded_to, bond_level, bond_cap, last_bonded_at}.
       // Never any "…_until" field: the game deliberately keeps those vague.
+      // XP is the server's own answer (see loadXp), never worked out here.
       const DAY = 86400000, WEEK = 7 * DAY;
       const char = () => { try { return c.findPlayInstance()?.proxy?.character || null; } catch (e) { return null; } };
       const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : null; };
-      // A game night runs from 6 PM to 6 AM game time; it starts (and the
-      // previous one ends) at the moment the Reminders module learned (pbn-game-clock).
-      const nightStartMin = () => {
-        try { const v = JSON.parse(localStorage.getItem('pbn-game-clock') || 'null'); if (Number.isFinite(v?.start)) return v.start; } catch (e) { /* default */ }
-        return 15 * 60;
-      };
-      function nightBounds(now = Date.now()) {
-        const d = new Date(now);
-        let start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + nightStartMin() * 60000;
-        if (start > now) start -= DAY;
-        return { start, end: start + DAY, key: new Date(start).toISOString().slice(0, 10) };
-      }
       const when = t => new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
       const date = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
       function until(t) {
@@ -5157,6 +5146,34 @@
       const fmtTime = msv => { const m = Math.floor(msv / 60000); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
 
       let panel = null, tab = 'timers', timer = null;
+
+      // ---- XP: the weekly cap rolls in a way only the server knows, so the
+      // window asks it, exactly as the character sheet does (GET
+      // /api/vtm/xp/status/<your character>), while it's open: on opening,
+      // and again once a time it gave has passed. Read-only.
+      let xp = null, xpFor = null, xpErr = false, xpBusy = false;
+      const num = v => (Number.isFinite(Number(v)) ? Number(v) : null);
+      async function loadXp() {
+        const id = char()?.character_id;
+        if (xpBusy || id == null || !/^\d+$/.test(String(id))) return;
+        xpBusy = true;
+        try {
+          const r = await fetch('/api/vtm/xp/status/' + id, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          if (!r.ok) throw new Error(String(r.status));
+          const d = await r.json();
+          xp = {
+            usedAp: num(d?.weekUsedAp) ?? 0, capAp: num(d?.weeklyCapAp) ?? 500, remainingAp: num(d?.weeklyRemainingAp),
+            canEarnNow: !!d?.canEarnNow, nextEarnAt: num(d?.nextEarnAtMs), claimed: !!d?.loginXpClaimedToday, nextLoginAt: num(d?.nextLoginXpAtMs),
+          };
+          xpFor = String(id); xpErr = false;
+        } catch (e) { xpErr = true; }
+        xpBusy = false;
+        render();
+      }
+      const xpStale = () => !xp || xpFor !== String(char()?.character_id ?? '')
+        || (xp.nextEarnAt && Date.now() >= xp.nextEarnAt) || (xp.nextLoginAt && Date.now() >= xp.nextLoginAt);
+      // Shown the way the character sheet shows it ("3.4 of 5").
+      const apText = ap => { const n = Math.floor(ap / 10) / 10; return n === 0 && ap > 0 ? (ap / 100).toFixed(2) : Number.isInteger(n) ? String(n) : n.toFixed(1); };
       const el = c.el;
       const row = (label, value, note, cls = '') => el('tr', { className: cls }, el('td', { textContent: label }), el('td', { textContent: value }), el('td', { className: 'pbn-ts__note', textContent: note || '' }));
       const section = (title, ...rows) => [el('tr', { className: 'pbn-ts__sec' }, el('th', { colSpan: 3, textContent: title })), ...rows];
@@ -5164,18 +5181,22 @@
       function timersTab() {
         const ch = char();
         if (!ch) return [el('div', { className: 'pbn-ts__empty', textContent: 'Open the play page with your character to see their timers.' })];
-        const night = nightBounds();
         const rows = [];
         // Money
         const inc = ms(ch.last_income_at);
         rows.push(...section('Money',
           inc ? row('Weekly income', when(inc + WEEK), inc + WEEK > Date.now() ? until(inc + WEEK) : 'due now') : row('Weekly income', 'unknown', 'no income recorded yet')));
-        // Experience
-        const cap = ch.cap_notice_reason && ms(ch.cap_notice_at);
-        rows.push(...section('Experience (this game night)',
-          row('Login XP', ch.last_login_xp_day === night.key ? 'received' : 'not yet', ch.last_login_xp_day === night.key ? '' : 'you get it by playing tonight'),
-          row('Daily XP cap', cap && cap >= night.start ? 'reached' : 'not reached', cap && cap >= night.start ? 'at ' + new Date(cap).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''),
-          row('Next game night', when(night.end), until(night.end) + ' · at 6 AM game time')));
+        // Experience, as the server reports it
+        if (xpStale() && !xpBusy) loadXp();
+        if (xp && !xpStale()) {
+          const used = Math.min(xp.usedAp, xp.capAp);
+          const full = (xp.remainingAp ?? (xp.capAp - used)) <= 0;
+          rows.push(...section('Experience',
+            row('Weekly XP', apText(used) + ' of ' + xp.capAp / 100, !xp.canEarnNow && xp.nextEarnAt && xp.nextEarnAt > Date.now() ? 'more XP ' + until(xp.nextEarnAt) : 'you can earn XP now'),
+            row('Nightly XP', !xp.claimed ? 'available' : full ? 'weekly cap reached' : 'earned', xp.claimed && !full && xp.nextLoginAt && xp.nextLoginAt > Date.now() ? 'next ' + until(xp.nextLoginAt) : '')));
+        } else {
+          rows.push(...section('Experience', row('XP', xpErr ? "couldn't be loaded" : 'loading…', xpErr ? 'your character sheet shows it too' : '')));
+        }
         // Disciplines: learning and teaching (7 days in between)
         const lt = (label, v) => {
           const t = ms(v);
@@ -5192,7 +5213,7 @@
             return row(b.bonded_to, step, t ? 'last drink ' + ago(t) + ' (' + date(t) + ')' : '');
           }) : [row('None', '', '')])));
         return [el('table', {}, el('tbody', {}, ...rows)),
-          el('div', { className: 'pbn-ts__foot', textContent: 'Income comes every 7 days. A new game night (login XP, daily cap) starts at 6 AM game time. Learning and teaching are assumed to need 7 days in between.' })];
+          el('div', { className: 'pbn-ts__foot', textContent: 'Income comes every 7 days. Experience is what the game itself reports. Learning and teaching are assumed to need 7 days in between.' })];
       }
 
       function statsTab() {

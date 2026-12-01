@@ -557,12 +557,12 @@ It shows as a line in the toolkit's section of the in-game **Settings** tab: *Pl
 
 **Timers & stats** in the toolkit's section of the in-game **Settings** tab opens a window with two tabs.
 
-**Timers**, for the character you're playing, read from what the game already tells the page about them:
+**Timers**, for the character you're playing:
 
 | Section | What it shows |
 | --- | --- |
 | Money | When your next weekly income comes (7 days after the last one), and how long until then |
-| Experience (this game night) | Whether you've had tonight's login XP, whether you've reached the daily XP cap, and when the next game night starts (6 AM game time) |
+| Experience | Your weekly XP (e.g. 4.2 of 5) and when you can earn more, and whether you've had your nightly XP and when the next one comes. These come straight from the game: while the window is open it asks the game for them, the same way your character sheet does |
 | Disciplines | When you last learned from someone and last taught someone, and when you can again (assumed to be 7 days) |
 | Blood bonds | Each bond with its step, and how long since you last drank from them (days, weeks, months, years) |
 
