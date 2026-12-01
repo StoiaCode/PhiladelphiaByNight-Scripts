@@ -40,6 +40,7 @@ require no account or server-side setup.
 - [Who's Here (toolkit only)](#whos-here-toolkit-only)
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
 - [Playtime (toolkit only)](#playtime-toolkit-only)
+- [Timers & Stats (toolkit only)](#timers--stats-toolkit-only)
 - [Roll Log (toolkit only)](#roll-log-toolkit-only)
 - [Reminders (toolkit only)](#reminders-toolkit-only)
 - [24-Hour Clock & Celsius (toolkit only, off by default)](#24-hour-clock--celsius-toolkit-only-off-by-default)
@@ -79,7 +80,7 @@ press **Alt+Shift+T** anywhere on the site).
 
 New features only go into the toolkit, and several exist only there:
 [Personal Names, Notes & Dossiers](#personal-names-notes--dossiers-toolkit-only),
-[Who's Here](#whos-here-toolkit-only), [Night Touches](#night-touches-toolkit-only), [Playtime](#playtime-toolkit-only), [Roll Log](#roll-log-toolkit-only), [Reminders](#reminders-toolkit-only),
+[Who's Here](#whos-here-toolkit-only), [Night Touches](#night-touches-toolkit-only), [Playtime](#playtime-toolkit-only), [Timers & Stats](#timers--stats-toolkit-only), [Roll Log](#roll-log-toolkit-only), [Reminders](#reminders-toolkit-only),
 [24-Hour Clock & Celsius](#24-hour-clock--celsius-toolkit-only-off-by-default),
 and parts of the others (marked *toolkit only* below).
 
@@ -549,6 +550,25 @@ Each has its own switch in the toolkit panel; the faint ▸ at the end of a swit
 Counts how long you've played, per character. It only counts while the play page is open, and only up to the last time you touched it (clicking, typing, scrolling or touch; just moving the mouse doesn't count, nor does the chat scrolling by itself). A quiet stretch counts once you touch the page again within 30 minutes, since you were probably reading along. If you're gone longer than that, the whole stretch counts as nothing, not even its first 30 minutes.
 
 It shows as a line in the toolkit's section of the in-game **Settings** tab: *Playtime: Jane Doe 12h 04m · all characters 40h 17m*. Hover it for every character. **Reset playtime…** in the toolkit panel sets everything back to zero. Only time from now on counts; there's no way to know how long you played before installing it.
+
+---
+
+## Timers & Stats (toolkit only)
+
+**Timers & stats** in the toolkit's section of the in-game **Settings** tab opens a window with two tabs.
+
+**Timers**, for the character you're playing, read from what the game already tells the page about them:
+
+| Section | What it shows |
+| --- | --- |
+| Money | When your next weekly income comes (7 days after the last one), and how long until then |
+| Experience (this game night) | Whether you've had tonight's login XP, whether you've reached the daily XP cap, and when the next game night starts (6 AM game time) |
+| Disciplines | When you last learned from someone and last taught someone, and when you can again (assumed to be 7 days) |
+| Blood bonds | Each bond with its step, and how long since you last drank from them (days, weeks, months, years) |
+
+**Stats**: playtime (from [Playtime](#playtime-toolkit-only)) and the number of your own rolls (from the [Roll Log](#roll-log-toolkit-only)) for each of your characters, the current one highlighted, plus the total.
+
+It shows nothing the game keeps vague on purpose, and it never pops up by itself.
 
 ---
 

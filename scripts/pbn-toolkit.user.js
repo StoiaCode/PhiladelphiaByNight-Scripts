@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.23.1
+// @version      1.24.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.23.1';
+  const TK_VERSION = '1.24.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5104,6 +5104,200 @@
   });
 
   // ==========================================================================
+  // MODULE: Timers & Stats
+  // ==========================================================================
+
+  let timersApi = null;
+
+  defineModule({
+    id: 'timers',
+    name: 'Timers & Stats',
+    description: 'When your next income comes, whether you got tonight\'s login XP, when you can learn or teach again, how long since each blood bond was fed, and playtime per character.',
+    actions: [{ label: 'Open timers & stats…', run: () => timersApi?.open() }],
+    start(c) {
+      // Read from the play page's own copy of your character (the game's
+      // characterInfo). Only these fields, nothing else from it:
+      //   last_income_at, last_login_xp_day, cap_notice_reason, cap_notice_at,
+      //   last_learned_at, last_taught_at, blood_bonds[].{bonded_to, bond_level, bond_cap, last_bonded_at}.
+      // Never any "…_until" field: the game deliberately keeps those vague.
+      const DAY = 86400000, WEEK = 7 * DAY;
+      const char = () => { try { return c.findPlayInstance()?.proxy?.character || null; } catch (e) { return null; } };
+      const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : null; };
+      // A game night runs from 6 PM to 6 AM game time; it starts (and the
+      // previous one ends) at the moment the Reminders module learned (pbn-game-clock).
+      const nightStartMin = () => {
+        try { const v = JSON.parse(localStorage.getItem('pbn-game-clock') || 'null'); if (Number.isFinite(v?.start)) return v.start; } catch (e) { /* default */ }
+        return 15 * 60;
+      };
+      function nightBounds(now = Date.now()) {
+        const d = new Date(now);
+        let start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + nightStartMin() * 60000;
+        if (start > now) start -= DAY;
+        return { start, end: start + DAY, key: new Date(start).toISOString().slice(0, 10) };
+      }
+      const when = t => new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const date = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+      function until(t) {
+        const m = Math.round((t - Date.now()) / 60000);
+        if (m <= 0) return 'now';
+        if (m < 60) return `in ${m} min`;
+        const h = Math.floor(m / 60);
+        if (h < 24) return `in ${h} h ${m % 60} min`;
+        return `in ${Math.floor(h / 24)} day${h >= 48 ? 's' : ''} ${h % 24} h`;
+      }
+      function ago(t) {
+        const d = Math.floor((Date.now() - t) / DAY);
+        const n = (v, u) => `${v} ${u}${v === 1 ? '' : 's'} ago`;
+        if (d < 1) return 'today';
+        if (d < 14) return n(d, 'day');
+        if (d < 60) return n(Math.floor(d / 7), 'week');
+        if (d < 730) return n(Math.floor(d / 30.44), 'month');
+        return n(Math.floor(d / 365.25), 'year');
+      }
+      const fmtTime = msv => { const m = Math.floor(msv / 60000); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
+
+      let panel = null, tab = 'timers', timer = null;
+      const el = c.el;
+      const row = (label, value, note, cls = '') => el('tr', { className: cls }, el('td', { textContent: label }), el('td', { textContent: value }), el('td', { className: 'pbn-ts__note', textContent: note || '' }));
+      const section = (title, ...rows) => [el('tr', { className: 'pbn-ts__sec' }, el('th', { colSpan: 3, textContent: title })), ...rows];
+
+      function timersTab() {
+        const ch = char();
+        if (!ch) return [el('div', { className: 'pbn-ts__empty', textContent: 'Open the play page with your character to see their timers.' })];
+        const night = nightBounds();
+        const rows = [];
+        // Money
+        const inc = ms(ch.last_income_at);
+        rows.push(...section('Money',
+          inc ? row('Weekly income', when(inc + WEEK), inc + WEEK > Date.now() ? until(inc + WEEK) : 'due now') : row('Weekly income', 'unknown', 'no income recorded yet')));
+        // Experience
+        const cap = ch.cap_notice_reason && ms(ch.cap_notice_at);
+        rows.push(...section('Experience (this game night)',
+          row('Login XP', ch.last_login_xp_day === night.key ? 'received' : 'not yet', ch.last_login_xp_day === night.key ? '' : 'you get it by playing tonight'),
+          row('Daily XP cap', cap && cap >= night.start ? 'reached' : 'not reached', cap && cap >= night.start ? 'at ' + new Date(cap).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''),
+          row('Next game night', when(night.end), until(night.end) + ' · at 6 AM game time')));
+        // Disciplines: learning and teaching (7 days in between)
+        const lt = (label, v) => {
+          const t = ms(v);
+          if (!t) return row(label, 'never', 'can do it now');
+          return row(label, 'last ' + date(t) + ' (' + ago(t) + ')', t + WEEK > Date.now() ? 'again ' + until(t + WEEK) : 'can do it again now');
+        };
+        rows.push(...section('Disciplines', lt('Learned from someone', ch.last_learned_at), lt('Taught someone', ch.last_taught_at)));
+        // Blood bonds
+        const bonds = Array.isArray(ch.blood_bonds) ? ch.blood_bonds.filter(b => b && typeof b.bonded_to === 'string') : [];
+        rows.push(...section('Blood bonds',
+          ...(bonds.length ? bonds.map(b => {
+            const t = ms(b.last_bonded_at);
+            const step = Number.isFinite(b.bond_level) ? `step ${b.bond_level}${Number.isFinite(b.bond_cap) ? ' of ' + b.bond_cap : ''}` : '';
+            return row(b.bonded_to, step, t ? 'last drink ' + ago(t) + ' (' + date(t) + ')' : '');
+          }) : [row('None', '', '')])));
+        return [el('table', {}, el('tbody', {}, ...rows)),
+          el('div', { className: 'pbn-ts__foot', textContent: 'Income comes every 7 days. A new game night (login XP, daily cap) starts at 6 AM game time. Learning and teaching are assumed to need 7 days in between.' })];
+      }
+
+      function statsTab() {
+        let chars = {};
+        try { chars = JSON.parse(localStorage.getItem('pbn-playtime') || '{}')?.chars || {}; } catch (e) { /* none */ }
+        let rolls = {};
+        try { rolls = JSON.parse(localStorage.getItem('pbn-roll-log') || '{}') || {}; } catch (e) { /* none */ }
+        const rollCount = n => Object.values(rolls[n] || {}).reduce((a, e) => a + (Number.isInteger(e?.n) ? e.n : 0), 0);
+        const names = [...new Set([...Object.keys(chars), ...Object.keys(rolls)])]
+          .sort((a, b) => (Number(chars[b]) || 0) - (Number(chars[a]) || 0) || a.localeCompare(b));
+        if (!names.length) return [el('div', { className: 'pbn-ts__empty', textContent: 'Nothing counted yet. Playtime and rolls show up here once you\'ve played with the toolkit on.' })];
+        const me = c.getCharName();
+        const total = names.reduce((a, n) => a + (Number(chars[n]) || 0), 0);
+        const rowsEl = names.map(n => el('tr', { className: n === me ? 'pbn-ts__me' : '' },
+          el('td', { textContent: n }), el('td', { textContent: chars[n] ? fmtTime(Number(chars[n])) : '–' }), el('td', { textContent: String(rollCount(n) || '–') })));
+        return [el('table', {}, el('tbody', {},
+          el('tr', { className: 'pbn-ts__sec' }, el('th', { textContent: 'Character' }), el('th', { textContent: 'Playtime' }), el('th', { textContent: 'Rolls' })),
+          ...rowsEl,
+          el('tr', { className: 'pbn-ts__total' }, el('td', { textContent: 'All characters' }), el('td', { textContent: fmtTime(total) }), el('td', { textContent: String(names.reduce((a, n) => a + rollCount(n), 0) || '–') })))),
+          el('div', { className: 'pbn-ts__foot', textContent: 'Playtime counts while the play page is open and you\'re active (see Playtime). Rolls are your own, counted by the Roll Log.' })];
+      }
+
+      function render() {
+        if (!panel) return;
+        panel.querySelectorAll('.pbn-ts__tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+        const body = panel.querySelector('.pbn-ts__body');
+        body.textContent = '';
+        body.append(...(tab === 'timers' ? timersTab() : statsTab()));
+        panel.querySelector('.pbn-ts__sub').textContent = c.getCharName() || '';
+      }
+      function close() {
+        if (!panel) return;
+        document.removeEventListener('keydown', onKey, true);
+        clearInterval(timer);
+        panel.remove();
+        panel = null;
+      }
+      const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+      function open() {
+        if (panel) return;
+        const tabBtn = (id, label) => {
+          const b = el('button', { type: 'button', className: 'pbn-ts__tab', textContent: label });
+          b.dataset.tab = id;
+          b.setAttribute('role', 'tab');
+          b.addEventListener('click', () => { tab = id; render(); });
+          return b;
+        };
+        const x = el('button', { type: 'button', className: 'pbn-ts__x', textContent: '×', title: 'Close (Esc)' });
+        x.addEventListener('click', close);
+        const box = el('div', { className: 'pbn-ts__box' },
+          el('div', { className: 'pbn-ts__head' }, el('span', { className: 'pbn-ts__title', textContent: 'Timers & Stats' }), el('span', { className: 'pbn-ts__sub' }), x),
+          el('div', { className: 'pbn-ts__tabs' }, tabBtn('timers', 'Timers'), tabBtn('stats', 'Stats')),
+          el('div', { className: 'pbn-ts__body' }));
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-label', 'Timers and stats');
+        panel = el('div', { id: 'pbn-ts-panel' }, box);
+        panel.addEventListener('mousedown', e => { if (e.target === panel) close(); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(panel);
+        render();
+        timer = setInterval(render, 30000); // "in 3 h 12 min" stays current
+      }
+      timersApi = { open };
+
+      c.addStyle(`
+        #pbn-ts-panel {
+          position: fixed; inset: 0; z-index: 2147483400; display: flex; align-items: center; justify-content: center;
+          background: rgba(0,0,0,.6); font: 17px/1.45 system-ui, 'Segoe UI', sans-serif; color: #e8ddd0;
+        }
+        .pbn-ts__box {
+          width: min(720px, 96vw); max-height: 88vh; display: flex; flex-direction: column; box-sizing: border-box;
+          background: #120a0a; border: 1px solid #5a1212; border-radius: 6px; box-shadow: 0 8px 40px #000a;
+        }
+        .pbn-ts__head { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px 4px; }
+        .pbn-ts__title { font-family: TMUnicorn, Georgia, serif; font-size: 1.55rem; color: #f3e6cf; }
+        .pbn-ts__sub { color: #9a8a7a; font-size: 1rem; }
+        .pbn-ts__x { margin-left: auto; background: none; border: 0; color: #9a8a7a; font-size: 1.5rem; cursor: pointer; }
+        .pbn-ts__x:hover { color: #e8ddd0; }
+        .pbn-ts__tabs { display: flex; gap: 4px; padding: 6px 20px 0; border-bottom: 1px solid #5a1212; }
+        .pbn-ts__tab {
+          padding: 7px 16px; cursor: pointer; background: none; color: #9a8a7a; border: 0; border-bottom: 2px solid transparent;
+          font: inherit; font-size: 1.02rem;
+        }
+        .pbn-ts__tab[aria-selected="true"] { color: #f3e6cf; border-bottom-color: #9e2b2b; }
+        .pbn-ts__tab:hover { color: #e8ddd0; }
+        .pbn-ts__body { overflow: auto; padding: 6px 20px 16px; }
+        .pbn-ts__body table { width: 100%; border-collapse: collapse; }
+        .pbn-ts__body td { padding: 7px 8px; border-bottom: 1px solid #5a121233; vertical-align: top; }
+        .pbn-ts__body td:first-child { color: #c4b49a; width: 34%; }
+        .pbn-ts__body td:nth-child(2) { color: #f3e6cf; }
+        .pbn-ts__note { color: #9a8a7a; }
+        .pbn-ts__sec th {
+          padding: 16px 8px 6px; text-align: left; color: #e0b84a; font-weight: 600; font-size: .82rem; letter-spacing: .08em;
+          text-transform: uppercase; border-bottom: 1px solid #5a1212;
+        }
+        .pbn-ts__me td { background: #e0b84a12; }
+        .pbn-ts__total td { font-weight: 600; border-top: 1px solid #5a1212; }
+        .pbn-ts__empty { padding: 22px 4px; color: #9a8a7a; font-style: italic; }
+        .pbn-ts__foot { margin-top: 12px; color: #9a8a7a; font-size: .9rem; font-style: italic; }
+      `);
+    },
+  });
+
+  // ==========================================================================
   // MODULE: Roll Log
   // ==========================================================================
 
@@ -6059,6 +6253,7 @@
     }
     if (status['roll-log'] === 'on' && rollLogApi) row.append(btn('Roll log', 'Statistics of your rolls for this character', () => rollLogApi.open()));
     if (status.reminders === 'on' && remindersApi) row.append(btn('Reminders', 'Reminders for any of your characters, in your time or game time', () => remindersApi.open()));
+    if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, login XP, learning, blood bonds; playtime per character', () => timersApi.open()));
     section.append(divider, row);
     if (status.playtime === 'on' && playtimeApi) { section.append(el('div', { className: 'pbn-tk-playtime' })); }
     tab.append(section);
