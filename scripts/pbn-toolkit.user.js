@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.24.1
+// @version      1.24.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.24.1';
+  const TK_VERSION = '1.24.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5192,8 +5192,11 @@
           const used = Math.min(xp.usedAp, xp.capAp);
           const full = (xp.remainingAp ?? (xp.capAp - used)) <= 0;
           rows.push(...section('Experience',
-            row('Weekly XP', apText(used) + ' of ' + xp.capAp / 100, !xp.canEarnNow && xp.nextEarnAt && xp.nextEarnAt > Date.now() ? 'more XP ' + until(xp.nextEarnAt) : 'you can earn XP now'),
-            row('Nightly XP', !xp.claimed ? 'available' : full ? 'weekly cap reached' : 'earned', xp.claimed && !full && xp.nextLoginAt && xp.nextLoginAt > Date.now() ? 'next ' + until(xp.nextLoginAt) : '')));
+            // Named after what the fields are, not the character sheet's labels: canEarnNow/nextEarnAtMs is
+            // earning XP by playing (held back by the rolling weekly cap); loginXpClaimedToday/nextLoginXpAtMs is
+            // the small amount for logging in, which the sheet calls "Nightly XP".
+            row('XP from playing', apText(used) + ' of ' + xp.capAp / 100 + ' this week', !xp.canEarnNow && xp.nextEarnAt && xp.nextEarnAt > Date.now() ? 'you can earn more ' + until(xp.nextEarnAt) : 'you can earn XP now'),
+            row('Login XP', !xp.claimed ? 'not received yet' : full ? 'weekly cap reached' : 'received', xp.claimed && !full && xp.nextLoginAt && xp.nextLoginAt > Date.now() ? 'next ' + until(xp.nextLoginAt) : !xp.claimed ? 'comes when you log in' : '')));
         } else {
           rows.push(...section('Experience', row('XP', xpErr ? "couldn't be loaded" : 'loading…', xpErr ? 'your character sheet shows it too' : '')));
         }
