@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.26.1
+// @version      1.26.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.26.1';
+  const TK_VERSION = '1.26.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -247,7 +247,11 @@
   // can't know. Only `name` (what you know them as; a stranger's is their
   // short desc) and `short_desc` are copied out here, so nothing else ever
   // leaves this function.
-  const stripCodes = s => String(s || '').replace(/\[([a-z]+)\]([\s\S]*?)\[\/\1\]/gi, '$2').replace(/\s+/g, ' ').trim();
+  // The room list sends names and descs as written: [colour] codes and
+  // *italics* ("A *tall* figure"), which the chat shows as plain text.
+  // Both are stripped the way the game does, so they match the screen.
+  const stripCodes = s => String(s || '').replace(/\[([a-z]+)\]([\s\S]*?)\[\/\1\]/gi, '$2')
+    .replace(/\*\*([\s\S]+?)\*\*/g, '$1').replace(/\*([\s\S]+?)\*/g, '$1').replace(/\s+/g, ' ').trim();
   function roomPeople() {
     let room, list;
     try {
@@ -3000,7 +3004,9 @@
       }
       const runUntil = (first, stop) => {
         const nodes = [];
-        for (let n = first; n && !(n.nodeType === 1 && stop.test(n.tagName)); n = n.nextSibling) nodes.push(n);
+        // stop: a regex for the tag names that end the run, or a function given the element
+        const ends = typeof stop === 'function' ? stop : el => stop.test(el.tagName);
+        for (let n = first; n && !(n.nodeType === 1 && ends(n)); n = n.nextSibling) nodes.push(n);
         return nodes;
       };
       // Wraps text[s, e) of a mapped run. Several wraps in one run must go
@@ -3062,7 +3068,10 @@
             if (node.nodeType !== 3) continue;
             const lead = node.nodeValue.match(/^\s*(•|You look at)\s/);
             if (!lead) continue;
-            const map = mapText(runUntil(node, /^(EM|BR|DIV|STRONG)$/));
+            // The name ends at the bracketed italics ("(breathing)", "(a tall
+            // figure…)"), not at italics inside it: a short desc written
+            // "A *tall* figure" comes as "A <em>tall</em> figure".
+            const map = mapText(runUntil(node, el => /^(BR|DIV|STRONG)$/.test(el.tagName) || (el.tagName === 'EM' && /^\s*\(/.test(el.textContent))));
             const from = map.text.indexOf(lead[1]) + lead[1].length;
             if (map.text.slice(from).trim()) { wrapAt(map, from, map.text.length); continue; }
             // A short desc written as *…* comes as italics: "You look at <em>A tall
