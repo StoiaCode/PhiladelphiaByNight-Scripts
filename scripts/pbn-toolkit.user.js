@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.25.0
+// @version      1.26.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.25.0';
+  const TK_VERSION = '1.26.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5315,6 +5315,77 @@
         clearInterval(timer);
         INPUT.forEach(t => window.removeEventListener(t, touch, { capture: true }));
       });
+    },
+  });
+
+  // ==========================================================================
+  // MODULE: Ambiance Mix
+  // ==========================================================================
+
+  defineModule({
+    id: 'mix',
+    name: 'Ambiance Mix',
+    description: "Your own mix of the game's ambiance: music and voices indoors, street sound outdoors, weather and the occasional sounds each at their own volume, on top of the game's Ambiance slider. Turn the music off and keep the rain.",
+    note: "100% leaves a sound as the game plays it, 0% silences it. The game's own Ambiance switch has to be on. Changes apply after a reload.",
+    settings: [
+      { key: 'roomIn', label: 'Room sound indoors: music, voices (%)', type: 'number', default: 100, min: 0, max: 100 },
+      { key: 'roomOut', label: 'Room sound outdoors: street noise (%)', type: 'number', default: 100, min: 0, max: 100 },
+      { key: 'weather', label: 'Weather: rain, storm, wind, snow (%)', type: 'number', default: 100, min: 0, max: 100 },
+      { key: 'oneshot', label: 'Occasional sounds: sirens and such (%)', type: 'number', default: 100, min: 0, max: 100 },
+    ],
+    start(c) {
+      // The game plays its ambiance with Howler (window.Howler / window.Howl):
+      // a room track from audio/ambiance/ (music or voices indoors, street
+      // noise outside), a weather track from audio/weather/ and occasional
+      // sounds from audio/oneshots/. Each track's Web Audio node is rewired
+      // through one gain per group before the game's master volume, so the
+      // game's own volumes and fades stay untouched. Anything else (the ping)
+      // is left alone. A room track keeps the group it started in (indoors or
+      // outdoors), so music fading out as you step outside stays silent.
+      const pct = (k, d) => Math.min(100, Math.max(0, Number(opt('mix', k, d)))) / 100;
+      const LEVEL = { roomIn: pct('roomIn', 100), roomOut: pct('roomOut', 100), weather: pct('weather', 100), oneshot: pct('oneshot', 100) };
+      if (Object.values(LEVEL).every(v => v === 1)) return; // nothing to change
+      let gains = null, ctxRef = null, timer = null, patched = false;
+      const indoors = () => { try { return !!c.findPlayInstance()?.proxy?.roomStore?.currentRoom?.indoor; } catch (e) { return false; } };
+      function groupOf(howl) {
+        const src = String(Array.isArray(howl?._src) ? howl._src[0] : howl?._src || '');
+        if (src.includes('/audio/weather/')) return 'weather';
+        if (src.includes('/audio/oneshots/')) return 'oneshot';
+        if (src.includes('/audio/ambiance/')) return howl.__pbnIn ?? (howl.__pbnIn = indoors() ? 'roomIn' : 'roomOut');
+        return null;
+      }
+      function ensureGains() {
+        const H = window.Howler;
+        if (!H?.ctx || !H.masterGain || !H.usingWebAudio) return null;
+        if (gains && ctxRef === H.ctx) return gains;
+        ctxRef = H.ctx;
+        gains = {};
+        for (const [k, v] of Object.entries(LEVEL)) { const g = H.ctx.createGain(); g.gain.value = v; g.connect(H.masterGain); gains[k] = g; }
+        return gains;
+      }
+      function route(howl) {
+        const grp = groupOf(howl);
+        if (!grp) return;
+        const G = ensureGains();
+        if (!G) return;
+        for (const snd of howl._sounds || []) {
+          const node = snd?._node;
+          if (!node || typeof node.connect !== 'function' || node.__pbnGrp === grp) continue;
+          try { node.disconnect(); node.connect(G[grp]); node.__pbnGrp = grp; } catch (e) { /* not a Web Audio node */ }
+        }
+      }
+      function sweep() {
+        const H = window.Howler, Howl = window.Howl;
+        if (!H || !Howl) return;
+        if (!patched && Howl.prototype?.play) {
+          // Route a track the moment it starts, not on the next sweep.
+          const play = Howl.prototype.play;
+          Howl.prototype.play = function (...args) { const r = play.apply(this, args); try { route(this); } catch (e) { /* leave it */ } return r; };
+          patched = true;
+        }
+        (H._howls || []).forEach(route);
+      }
+      c.onRoute(c.isPlay, () => { sweep(); timer = setInterval(sweep, 1000); }, () => clearInterval(timer));
     },
   });
 

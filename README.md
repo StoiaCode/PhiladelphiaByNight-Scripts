@@ -39,6 +39,7 @@ require no account or server-side setup.
   - [Screenshot mode](#screenshot-mode)
 - [Who's Here (toolkit only)](#whos-here-toolkit-only)
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
+- [Ambiance Mix (toolkit only)](#ambiance-mix-toolkit-only)
 - [Playtime (toolkit only)](#playtime-toolkit-only)
 - [Timers & Stats (toolkit only)](#timers--stats-toolkit-only)
 - [Roll Log (toolkit only)](#roll-log-toolkit-only)
@@ -80,7 +81,7 @@ press **Alt+Shift+T** anywhere on the site).
 
 New features only go into the toolkit, and several exist only there:
 [Personal Names, Notes & Dossiers](#personal-names-notes--dossiers-toolkit-only),
-[Who's Here](#whos-here-toolkit-only), [Night Touches](#night-touches-toolkit-only), [Playtime](#playtime-toolkit-only), [Timers & Stats](#timers--stats-toolkit-only), [Roll Log](#roll-log-toolkit-only), [Reminders](#reminders-toolkit-only),
+[Who's Here](#whos-here-toolkit-only), [Night Touches](#night-touches-toolkit-only), [Ambiance Mix](#ambiance-mix-toolkit-only), [Playtime](#playtime-toolkit-only), [Timers & Stats](#timers--stats-toolkit-only), [Roll Log](#roll-log-toolkit-only), [Reminders](#reminders-toolkit-only),
 [24-Hour Clock & Celsius](#24-hour-clock--celsius-toolkit-only-off-by-default),
 and parts of the others (marked *toolkit only* below).
 
@@ -543,6 +544,21 @@ A few small things, just for the look of it:
 - **Weather:** the room's weather plays out behind the page, so the panels stay clean and you see it in the gaps between them, faintly through the header and footer, and in the room picture, which becomes a window outside. Rain (denser the harder it rains), storms with lightning that lights up the gaps, snow, fog that thickens the worse the visibility, and wind with blown leaves and gusts. Indoors only a little gets through, a sealed haven none, and the picture of a room stays dry.
 
 Each has its own switch in the toolkit panel; the faint ▸ at the end of a switch's line shows you what it looks like. The roll effects need the [Roll Log](#roll-log-toolkit-only) switched on. If your system is set to reduce motion, only the dawn glow shows.
+
+---
+
+## Ambiance Mix (toolkit only)
+
+The game's Ambiance switch plays everything at one volume: music or voices inside, street noise outside, the weather, and the occasional siren. Ambiance Mix gives each its own volume in the toolkit panel, on top of the game's Ambiance slider:
+
+| Setting | What it covers |
+| --- | --- |
+| Room sound indoors | the music or voices of the room you're in |
+| Room sound outdoors | the street noise outside |
+| Weather | rain, storm, wind, snow (indoors the game already plays it quieter) |
+| Occasional sounds | sirens and the like |
+
+100% plays a sound as the game does, 0% silences it. Set indoors to 0 to keep the rain and lose the music, without switching anything as you walk in and out. A track keeps the setting of the place it started in, so music fading out as you step outside stays silent. The ping isn't touched. The game's own Ambiance switch has to be on, and changes apply after a reload.
 
 ---
 
