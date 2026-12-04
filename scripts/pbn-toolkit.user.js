@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.24.2
+// @version      1.25.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.24.2';
+  const TK_VERSION = '1.25.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4715,6 +4715,7 @@
       { key: 'rolls', label: 'Botches flinch, three 10s bleed', type: 'toggle', default: true,
         preview: () => { touchesApi?.flinch(); setTimeout(() => touchesApi?.bleed(), 700); } },
       { key: 'dawn', label: 'Dawn: a glow, then the page burns at 6 AM', type: 'toggle', default: true, preview: () => touchesApi?.dawnPreview() },
+      { key: 'weather', label: 'Weather behind the page and in the room picture', type: 'toggle', default: true, preview: () => touchesApi?.weatherPreview() },
     ],
     start(c) {
       const BAT = opt('touches', 'bat', true), ROLLS = opt('touches', 'rolls', true), DAWN = opt('touches', 'dawn', true);
@@ -4970,7 +4971,212 @@
         requestAnimationFrame(frame);
       }
 
-      touchesApi = { bat, flinch, bleed, dawnPreview, burn };
+      // ---- Weather. The room's own weather (what the room panel shows), drawn
+      // on a canvas behind the whole page (z-index -1: the panels cover it, the
+      // gaps between them show it, header and footer let some through) and on
+      // a second one over the room picture, which becomes a window outside.
+      // Indoors only a little gets through (the game's weatherBleed; a sealed
+      // haven, none), and the picture shows the room, so it stays dry.
+      const WX = opt('touches', 'weather', true);
+      const WX_PRESETS = {
+        rain: { cond: 'rain', precip: 6, vis: 0.8, inside: false, bleed: 1 },
+        storm: { cond: 'storm', precip: 9, vis: 0.6, inside: false, bleed: 1 },
+        snow: { cond: 'snow', precip: 6, vis: 0.7, inside: false, bleed: 1 },
+        fog: { cond: 'fog', precip: 0, vis: 0.25, inside: false, bleed: 1 },
+        wind: { cond: 'wind', precip: 0, vis: 1, inside: false, bleed: 1 },
+      };
+      let wxReal = null, wxForced = null, wxRaf = 0, wxTimer = null;
+      const wxLayers = { bg: null, img: null };
+      let flash = 0, boltPath = null, nextBolt = 0, frameNo = 0;
+      function readWeather() {
+        let room;
+        try { room = c.findPlayInstance()?.proxy?.roomStore?.currentRoom; } catch (e) { return null; }
+        if (!room) return null;
+        const w = room.weather || {};
+        const vis = Number(w.visibility);
+        return { cond: String(w.condition || 'clear'), precip: Math.max(0, Math.min(10, Number(w.precipitation) || 0)),
+          vis: Number.isFinite(vis) ? Math.max(0, Math.min(1, vis)) : 1, inside: !!room.indoor,
+          bleed: Number.isFinite(Number(room.weatherBleed)) ? Math.max(0, Math.min(1, Number(room.weatherBleed))) : 1 };
+      }
+      const wxNow = () => wxForced || wxReal;
+      const ACTIVE = new Set(['rain', 'storm', 'snow', 'fog', 'wind']);
+      // How much of it reaches this layer: outside all of it, inside a little, a sealed room none.
+      const strength = (st, kind) => (!st || !ACTIVE.has(st.cond) ? 0 : kind === 'img' ? (st.inside ? 0 : 1) : st.inside ? 0.35 * st.bleed : 1);
+
+      function layer(kind) {
+        let L = wxLayers[kind];
+        const host = kind === 'bg' ? document.body : document.querySelector('.room-image-wrap');
+        if (!host) { if (L) { L.cv.remove(); wxLayers[kind] = null; } return null; }
+        if (!L) {
+          const cv = document.createElement('canvas');
+          cv.className = kind === 'bg' ? 'pbn-wx' : 'pbn-wx-img';
+          cv.setAttribute('aria-hidden', 'true');
+          L = wxLayers[kind] = { kind, cv, ctx: cv.getContext('2d'), w: 0, h: 0, parts: [], cond: null };
+        }
+        if (L.cv.parentElement !== host) (kind === 'bg' ? host.prepend(L.cv) : host.append(L.cv));
+        const w = kind === 'bg' ? innerWidth : host.clientWidth, h = kind === 'bg' ? innerHeight : host.clientHeight;
+        if (w !== L.w || h !== L.h) { L.w = L.cv.width = w; L.h = L.cv.height = h; L.parts = []; }
+        return L;
+      }
+      function dropLayers() { for (const k of ['bg', 'img']) { wxLayers[k]?.cv.remove(); wxLayers[k] = null; } }
+
+      // Soft white blob for fog, drawn once.
+      let fogSprite = null;
+      function fogBlob() {
+        if (fogSprite) return fogSprite;
+        const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+        const x = cv.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+        g.addColorStop(0, 'rgba(200,205,215,0.55)'); g.addColorStop(0.5, 'rgba(190,195,210,0.22)'); g.addColorStop(1, 'rgba(190,195,210,0)');
+        x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+        return (fogSprite = cv);
+      }
+      const R = (a, b) => a + Math.random() * (b - a);
+      // Per condition: how many particles, how one starts, and how they move and draw.
+      function target(st, L, k) {
+        const area = (L.w * L.h) / (1920 * 1080);
+        switch (st.cond) {
+          case 'rain': return Math.round(area * (180 + st.precip * 95) * k);
+          case 'storm': return Math.round(area * (300 + Math.max(st.precip, 6) * 110) * k);
+          case 'snow': return Math.round(area * (160 + st.precip * 85) * k);
+          case 'fog': return Math.round(Math.max(8, area * 42) * Math.min(1, k * 1.4));
+          case 'wind': return Math.round(Math.max(10, area * 46) * k);
+          default: return 0;
+        }
+      }
+      function spawn(st, L, anywhere) {
+        const W = L.w, H = L.h, y0 = anywhere ? R(-H * 0.1, H) : R(-60, -10);
+        switch (st.cond) {
+          case 'rain': case 'storm': {
+            const heavy = st.cond === 'storm';
+            return { x: R(-W * 0.2, W * 1.05), y: y0, vy: R(heavy ? 20 : 15, heavy ? 30 : 23), len: R(heavy ? 16 : 11, heavy ? 30 : 22), a: R(0.18, 0.42) };
+          }
+          case 'snow': return { x: R(-20, W + 20), y: y0, vy: R(0.5, 1.5), r: R(0.9, 3.1), ph: R(0, 6.28), sw: R(0.3, 1.1), a: R(0.45, 0.9) };
+          case 'fog': return { x: anywhere ? R(-W * 0.4, W) : -R(500, 1100), y: R(-H * 0.3, H * 0.9), vx: R(0.15, 0.45), size: R(Math.min(W, H) * 0.45, Math.min(W, H) * 1.1), a: R(0.6, 1) };
+          case 'wind': return { x: anywhere ? R(-W, W) : -R(20, 400), y: R(0, H), vx: R(7, 13), vy: R(-1, 1.2), rot: R(0, 6.28), vr: R(-0.25, 0.25),
+            w: R(7, 16), h: R(4, 8), col: ['#8a6a40', '#a08050', '#9a9080', '#c0b8a8', '#7a5a34'][(Math.random() * 5) | 0], ph: R(0, 6.28) };
+          default: return null;
+        }
+      }
+      function drawLayer(L, st, k) {
+        const ctx = L.ctx, W = L.w, H = L.h;
+        ctx.clearRect(0, 0, W, H);
+        if (L.cond !== st.cond) { L.cond = st.cond; L.parts = []; }
+        const want = target(st, L, k);
+        // A fresh layer (new weather, resized) fills the whole area at once; afterwards they come in from the edge.
+        const fresh = L.parts.length === 0;
+        while (L.parts.length < want) L.parts.push(spawn(st, L, fresh));
+        if (L.parts.length > want) L.parts.length = want;
+        const fogDim = st.cond === 'fog' ? (1 - st.vis) : (1 - st.vis) * 0.5;
+        if (st.cond === 'rain' || st.cond === 'storm') {
+          const slant = st.cond === 'storm' ? 0.32 : 0.16;
+          ctx.lineWidth = st.cond === 'storm' ? 1.3 : 1.1;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (const d of L.parts) {
+            d.y += d.vy; d.x += d.vy * slant;
+            if (d.y - d.len > H || d.x > W + 40) Object.assign(d, spawn(st, L, false));
+            ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.len * slant, d.y - d.len);
+          }
+          ctx.strokeStyle = `rgba(180, 200, 235, ${0.5 * Math.min(1, 0.4 + k * 0.6)})`;
+          ctx.stroke();
+        } else if (st.cond === 'snow') {
+          ctx.fillStyle = 'rgb(235, 240, 255)';
+          for (const f of L.parts) {
+            f.ph += 0.02; f.y += f.vy; f.x += Math.sin(f.ph) * f.sw + 0.25;
+            if (f.y - 5 > H) Object.assign(f, spawn(st, L, false));
+            ctx.globalAlpha = f.a * Math.min(1, 0.4 + k * 0.6);
+            ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        } else if (st.cond === 'wind') {
+          // gusts: long, faint streaks racing across
+          const gusts = L.gusts || (L.gusts = Array.from({ length: Math.max(4, Math.round(W * H / 180000)) }, () => ({ x: R(-W, W), y: R(0, H), len: R(120, 320), v: R(22, 34) })));
+          ctx.lineWidth = 1; ctx.strokeStyle = `rgba(220, 225, 235, ${0.14 * Math.min(1, k)})`; ctx.beginPath();
+          for (const g of gusts) { g.x += g.v; if (g.x - g.len > W) Object.assign(g, { x: -R(50, 600), y: R(0, H), len: R(120, 320) }); ctx.moveTo(g.x, g.y); ctx.lineTo(g.x - g.len, g.y + g.len * 0.04); }
+          ctx.stroke();
+          for (const d of L.parts) {
+            d.ph += 0.08; d.x += d.vx; d.y += d.vy + Math.sin(d.ph) * 1.4; d.rot += d.vr;
+            if (d.x > W + 30 || d.y > H + 30 || d.y < -30) Object.assign(d, spawn(st, L, false));
+            ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.rot); ctx.scale(1, Math.abs(Math.sin(d.ph * 0.7)) * 0.8 + 0.2);
+            ctx.globalAlpha = 0.85 * Math.min(1, 0.4 + k * 0.6); ctx.fillStyle = d.col;
+            ctx.beginPath(); ctx.ellipse(0, 0, d.w, d.h, 0, 0, 6.283); ctx.fill(); ctx.restore();
+          }
+          ctx.globalAlpha = 1;
+        }
+        // Fog: drifting soft banks, thicker the worse the visibility (light haze in rain and snow too).
+        if (st.cond === 'fog' || fogDim > 0.15) {
+          const spr = fogBlob(), list = st.cond === 'fog' ? L.parts : (L.haze || (L.haze = Array.from({ length: Math.max(3, Math.round(W * H / 300000)) }, () => spawn({ ...st, cond: 'fog' }, L, true))));
+          for (const b of list) {
+            b.x += b.vx; if (b.x > W + 50) Object.assign(b, spawn({ ...st, cond: 'fog' }, L, false));
+            ctx.globalAlpha = Math.min(0.95, (0.14 + fogDim * 0.9) * b.a * Math.min(1, k * 1.2));
+            ctx.drawImage(spr, b.x, b.y, b.size * 1.6, b.size);
+          }
+          ctx.globalAlpha = 1;
+        }
+        // Storm: lightning lights the gaps (and the window), sometimes with a bolt.
+        if (st.cond === 'storm' && flash > 0.02) {
+          ctx.fillStyle = `rgba(200, 215, 255, ${0.42 * flash * Math.min(1, k)})`;
+          ctx.fillRect(0, 0, W, H);
+          if (boltPath && flash > 0.35 && L.kind === 'bg') {
+            ctx.save();
+            ctx.strokeStyle = `rgba(235, 240, 255, ${flash})`; ctx.lineWidth = 2.2; ctx.shadowColor = '#bcd3ff'; ctx.shadowBlur = 22;
+            ctx.beginPath(); boltPath.forEach(([x, y], i) => (i ? ctx.lineTo(x * W, y * H) : ctx.moveTo(x * W, y * H))); ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+      function makeBolt() {
+        const pts = [[R(0.1, 0.9), 0]];
+        while (pts[pts.length - 1][1] < R(0.55, 0.95)) { const [x, y] = pts[pts.length - 1]; pts.push([x + R(-0.05, 0.05), y + R(0.03, 0.08)]); }
+        return pts;
+      }
+      function wxFrame() {
+        wxRaf = 0;
+        const st = wxNow();
+        const kb = strength(st, 'bg'), ki = strength(st, 'img');
+        if (!kb && !ki) { dropLayers(); document.documentElement.removeAttribute('data-pbn-wx'); return; }
+        frameNo++;
+        // lightning timing
+        if (st.cond === 'storm') {
+          const now = performance.now();
+          if (now >= nextBolt) {
+            flash = 1; boltPath = Math.random() < 0.6 ? makeBolt() : null;
+            nextBolt = now + (wxForced ? R(1800, 3200) : R(12000, 40000));
+            if (Math.random() < 0.4) setTimeout(() => { flash = Math.max(flash, 0.8); }, R(140, 260)); // a second flicker
+          }
+          flash *= 0.86;
+        } else flash = 0;
+        document.documentElement.setAttribute('data-pbn-wx', st.cond);
+        const bg = kb ? layer('bg') : null, img = ki ? layer('img') : null;
+        if (!kb && wxLayers.bg) { wxLayers.bg.cv.remove(); wxLayers.bg = null; }
+        if (!ki && wxLayers.img) { wxLayers.img.cv.remove(); wxLayers.img = null; }
+        if (bg) drawLayer(bg, st, kb);
+        if (img) drawLayer(img, st, ki);
+        wxRaf = requestAnimationFrame(wxFrame);
+      }
+      function wxKick() { if (!wxRaf && WX && !calm()) { frameNo = 0; wxRaf = requestAnimationFrame(wxFrame); } }
+      function wxSync() {
+        const st = readWeather();
+        const key = st ? [st.cond, st.precip, st.vis, st.inside, st.bleed].join('|') : '';
+        if (key !== (wxReal ? [wxReal.cond, wxReal.precip, wxReal.vis, wxReal.inside, wxReal.bleed].join('|') : '')) wxReal = st;
+        wxKick();
+      }
+      let wxPreviewT = null;
+      function weatherPreview() {
+        clearTimeout(wxPreviewT);
+        const order = ['rain', 'storm', 'snow', 'fog', 'wind'];
+        let i = 0;
+        const next = () => {
+          if (i >= order.length) { wxForced = null; wxKick(); return; }
+          wxForced = { ...WX_PRESETS[order[i++]] };
+          nextBolt = 0;
+          wxKick();
+          wxPreviewT = setTimeout(next, 6000);
+        };
+        next();
+      }
+
+      touchesApi = { bat, flinch, bleed, dawnPreview, burn, weatherPreview };
 
       // ---- Triggers
       let lastGm = null, timer = null;
@@ -4997,6 +5203,11 @@
         .pbn-drip__trail { position: absolute; left: -1.5px; top: 0; width: 3px; border-radius: 0 0 2px 2px; background: linear-gradient(#4a0306, #7d0a0e); }
         .pbn-drip svg { position: absolute; left: 0; top: 0; display: block; filter: drop-shadow(0 1px 1px #000a); }
         .pbn-burn { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2450; pointer-events: none; }
+        /* Weather sits under everything (the panels cover it); header and footer let some of it through. */
+        .pbn-wx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+        .pbn-wx-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        html[data-pbn-wx] .pbn-header { background: linear-gradient(#12101aa8, #1a1420a8) !important; }
+        html[data-pbn-wx] .pbn-footer { background: #0c090d9e !important; }
         .pbn-dawn {
           position: fixed; inset: 0; z-index: 2300; pointer-events: none; transition: box-shadow 2s linear;
           box-shadow: inset 0 0 calc(40px + 90px * var(--pbn-dawn, 0)) calc(4px + 26px * var(--pbn-dawn, 0)) rgba(255, 128, 40, calc(0.08 + 0.32 * var(--pbn-dawn, 0)));
@@ -5008,10 +5219,14 @@
         tick();
         timer = setInterval(tick, 10000);
         window.addEventListener('pbn-roll', onRoll);
+        if (WX) { wxSync(); wxTimer = setInterval(wxSync, 2000); }
       }, () => {
         clearInterval(timer);
         window.removeEventListener('pbn-roll', onRoll);
         setGlow(0);
+        clearInterval(wxTimer); clearTimeout(wxPreviewT);
+        cancelAnimationFrame(wxRaf); wxRaf = 0; wxForced = null; wxReal = null;
+        dropLayers(); document.documentElement.removeAttribute('data-pbn-wx');
       });
     },
   });
