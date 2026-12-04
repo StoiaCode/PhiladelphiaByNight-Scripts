@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.26.0
+// @version      1.26.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.26.0';
+  const TK_VERSION = '1.26.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -359,7 +359,7 @@
   defineModule({
     id: 'layout-lock',
     name: 'Layout Lock',
-    description: 'Locks the play page to the window height: no page scrollbar, the chat shrinks to fit and scrolls on its own.',
+    description: 'Fits the play page to the window. No page scrollbar; the chat scrolls on its own.',
     start(c) {
       // Quasar sets min-height inline from content size; !important in a
       // stylesheet beats inline styles without it.
@@ -390,7 +390,7 @@
   defineModule({
     id: 'typing-indicator',
     name: 'Typing Indicator De-Shift',
-    description: 'Stops the "X is typing…" line from pushing the command box around.',
+    description: 'Stops the "X is typing…" line from shoving the command box around.',
     settings: [
       { key: 'mode', label: 'Indicator', type: 'select', default: 'float',
         options: [['float', 'Float it above the command box'], ['hide', 'Hide it completely']] },
@@ -517,7 +517,7 @@
   defineModule({
     id: 'units',
     name: '24-Hour Clock & Celsius',
-    description: "Shows the game's clock in 24-hour time and temperatures in °C: in the room info panel (time and weather) and in the game's replies to /time and /weather.",
+    description: "The game's clock in 24-hour time and temperatures in °C, in the room panel and in the replies to /time and /weather.",
     defaultOff: true,
     settings: [
       { key: 'time', label: '24-hour clock (8:10 PM → 20:10)', type: 'toggle', default: true },
@@ -583,9 +583,9 @@
   defineModule({
     id: 'command-buttons',
     name: 'Command Buttons',
-    description: 'Quick-command buttons above the command box: general ones every character sees, plus each character’s own.',
+    description: 'Buttons for your usual commands above the command box. Some for every character, some for just one.',
     settings: [
-      { key: 'swap', label: 'Switching commands replaces the previous one (/say hi → /emote hi)', type: 'toggle', default: true },
+      { key: 'swap', label: 'Another button swaps the command you started (/say hi → /emote hi)', type: 'toggle', default: true },
     ],
     actions: [{ label: 'Edit buttons…', run: () => CMD.openEditor && CMD.openEditor() }],
     start(c) {
@@ -1087,12 +1087,12 @@
   defineModule({
     id: 'chat-log',
     name: 'Chat Log',
-    description: 'Save Log records the RP chat for download (kept across reloads, earlier sessions under ▾), plus Search and Hide in the chat tab bar, a button back to the newest messages when you’ve scrolled up, and a word filter.',
+    description: 'Save Log, Search and Hide in the chat tab bar. Save Log keeps the chat through reloads; older sessions are under ▾.',
     settings: [
       { key: 'search', label: 'Search button', type: 'toggle', default: true },
       { key: 'hide', label: 'Hide button', type: 'toggle', default: true },
-      { key: 'jump', label: '“Newest messages” button when scrolled up', type: 'toggle', default: true },
-      { key: 'censor', label: 'Censor these words (a****b), comma-separated, * at the end for any ending:', type: 'text', default: '',
+      { key: 'jump', label: 'A “Newest messages” button when you’ve scrolled up', type: 'toggle', default: true },
+      { key: 'censor', label: 'Words to show as a****b, separated by commas (end one with * to catch any ending):', type: 'text', default: '',
         placeholder: 'e.g. word, other*' },
     ],
     start(c) {
@@ -1882,7 +1882,7 @@
   defineModule({
     id: 'compass-tools',
     name: 'Compass Tools',
-    description: 'Room names on compass hover, a Walk / Look / Search switch, and an always-there Up / Down bar.',
+    description: 'Room names when you hover the compass, a Walk / Look / Search switch, and Up / Down always on screen.',
     start(c) {
       const DIR = { N: 'north', NE: 'northeast', E: 'east', SE: 'southeast', S: 'south', SW: 'southwest', W: 'west', NW: 'northwest' };
       const MODES = ['walk', 'look', 'search'];
@@ -2078,7 +2078,7 @@
   defineModule({
     id: 'character-cards',
     name: 'Character Cards',
-    description: 'My Characters page: reorder cards, choose cards per row, and an Options menu for recast / leave / delete.',
+    description: 'On My Characters: put the cards in your own order, pick how many fit a row, and find recast, leave and delete in one Options menu.',
     // Before first paint: column count, and the grid stays invisible until
     // arranged (a CSS-only timer reveals it after 1.5s regardless).
     early(c) {
@@ -2298,8 +2298,8 @@
   defineModule({
     id: 'desc-presets',
     name: 'Description Presets',
-    description: 'Save /setdesc looks per character and switch between them with the masks icon by the command box.',
-    note: 'Presets are saved from the Presets row inside the /setdesc dialog.',
+    description: 'Save your /setdesc looks per character and switch between them with the masks icon by the command box.',
+    note: 'You save a preset from the Presets row in the /setdesc window.',
     start(c) {
       const KEY = 'pbn-desc-presets';
       const FIELDS = [
@@ -2553,8 +2553,8 @@
   defineModule({
     id: 'speak',
     name: 'Language Switcher',
-    description: 'Per-character known languages with one-click /speak and a "next line only" [language] tag, by the command box.',
-    note: 'Languages are ticked under Manage languages… in its menu; the game\'s own "learned" and "now speak in" lines keep it up to date.',
+    description: 'A language button by the command box: switch with one click, or tag only the next line. Each character keeps their own languages.',
+    note: 'Tick yours under Manage languages… in its menu. After that it follows the game\'s "learned" and "now speak in" lines by itself.',
     start(c) {
       const KEY = 'pbn-speak';
       const ENGLISH = 'English';
@@ -2793,14 +2793,14 @@
   defineModule({
     id: 'names',
     name: 'Personal Names, Notes & Dossiers',
-    description: "Click a name or short desc in the chat for that person's dossier: your own name for them, your notes (Markdown) and their last /look. Exact matches only, kept per character.",
-    note: "Your names get a dotted gold underline and a ✦, people you only have notes on a grey dotted underline. The toolkit's section in the Settings tab has People & notes (everyone you've named or noted) and a switch between your names and the game's text.",
+    description: "Click a name or short desc in the chat for that person's dossier: what you call them, your notes and their last /look. Kept per character; names match exactly.",
+    note: "Names you gave get a dotted gold underline and a ✦; people you only took notes on get a grey one. People & notes, in the toolkit's part of the Settings tab, lists them all.",
     settings: [
-      { key: 'cards', label: 'Dossiers: clicking a name opens their dossier window (right-click for Look, Whisper, Follow, Colour…)', type: 'toggle', default: true },
+      { key: 'cards', label: 'Clicking a name opens their dossier (right-click for Look, Whisper, Follow, Colour…)', type: 'toggle', default: true },
       { key: 'autoOpen', label: 'Open the dossier when you /look at someone', type: 'toggle', default: true },
-      { key: 'fold', label: 'Fold /look descriptions in the chat into one line', type: 'toggle', default: true },
+      { key: 'fold', label: 'Fold a /look in the chat down to one line', type: 'toggle', default: true },
       { key: 'log', label: 'Save Log writes', type: 'select', default: 'game',
-        options: [['game', "the game's text"], ['mine', 'my names']] },
+        options: [['game', "the names the game shows"], ['mine', 'the names I gave']] },
     ],
     actions: [{ label: 'People & notes…', run: () => namesApi?.openList() }],
     start(c) {
@@ -4507,8 +4507,8 @@
   defineModule({
     id: 'presence',
     name: "Who's Here",
-    description: 'Turns the game\'s "You are not alone here." line above the chat into a list of who\'s in the room, kept current by the game itself. Arrivals light up, people who leave fade out.',
-    note: 'The same people /look lists; anyone hidden stays hidden. Click someone for their dossier, right-click for Look, Whisper, Follow and Colour. Your own names for people show here too, and screenshot mode turns them into colours.',
+    description: 'Puts the people in the room into the game\'s "You are not alone here." line above the chat. Arrivals light up; people who leave fade out.',
+    note: 'The same people /look shows you, so anyone hidden stays hidden. Click someone for their dossier; right-click for Look, Whisper, Follow and Colour.',
     settings: [
       { key: 'rows', label: 'Rows shown before the list scrolls', type: 'number', default: 2, min: 1, max: 10 },
     ],
@@ -4709,7 +4709,7 @@
     id: 'touches',
     name: 'Night Touches',
     description: 'A few small visual touches.',
-    note: 'The roll ones need the Roll Log.',
+    note: 'The roll effects need the Roll Log switched on. ▸ shows you one.',
     settings: [
       { key: 'bat', label: 'A bat at midnight', type: 'toggle', default: true, preview: () => touchesApi?.bat() },
       { key: 'rolls', label: 'Botches flinch, three 10s bleed', type: 'toggle', default: true,
@@ -5240,8 +5240,8 @@
   defineModule({
     id: 'playtime',
     name: 'Playtime',
-    description: "Counts the time you spend on the play page, per character. Time away from the page (no clicks, typing or scrolling) counts if you're back within 30 minutes, and not at all if you're gone longer.",
-    note: 'Shown in the toolkit section of the Settings tab; hover it for every character.',
+    description: "Counts your time on the play page, per character. A quiet stretch without clicks, typing or scrolling counts if you're back within 30 minutes. Longer than that, none of it counts.",
+    note: 'It shows in the toolkit\'s part of the Settings tab. Hover it to see every character.',
     actions: [{ label: 'Reset playtime…', run: () => playtimeApi?.reset() }],
     start(c) {
       const KEY = 'pbn-playtime'; // { until: ms timestamp counted up to (any tab), chars: { [character]: ms } }
@@ -5325,8 +5325,8 @@
   defineModule({
     id: 'mix',
     name: 'Ambiance Mix',
-    description: "Your own mix of the game's ambiance: music and voices indoors, street sound outdoors, weather and the occasional sounds each at their own volume, on top of the game's Ambiance slider. Turn the music off and keep the rain.",
-    note: "100% leaves a sound as the game plays it, 0% silences it. The game's own Ambiance switch has to be on. Changes apply after a reload.",
+    description: "Separate volumes for the parts of the game's ambiance, on top of its Ambiance slider. Turn the music off and keep the rain.",
+    note: "100% plays it as the game does, 0% silences it. The game's Ambiance switch has to be on.",
     settings: [
       { key: 'roomIn', label: 'Room sound indoors: music, voices (%)', type: 'number', default: 100, min: 0, max: 100 },
       { key: 'roomOut', label: 'Room sound outdoors: street noise (%)', type: 'number', default: 100, min: 0, max: 100 },
@@ -5398,7 +5398,7 @@
   defineModule({
     id: 'timers',
     name: 'Timers & Stats',
-    description: 'When your next income comes, your weekly and nightly XP, when you can learn or teach again, how long since each blood bond was fed, and playtime per character.',
+    description: 'Your next income, XP from playing and logging in, when you can learn or teach again, and how long since you last drank from each blood bond. Plus playtime per character.',
     actions: [{ label: 'Open timers & stats…', run: () => timersApi?.open() }],
     start(c) {
       // Read from the play page's own copy of your character (the game's
@@ -5616,8 +5616,8 @@
   defineModule({
     id: 'roll-log',
     name: 'Roll Log',
-    description: 'Keeps running statistics of your own rolls, per character: how often you rolled what, successes, 1s, 10s and botches, next to the exact odds. No dates or individual dice are stored.',
-    note: 'Open it from the toolkit section of the Settings tab ("Roll log"). Only rolls made while the page is open count; rolls from the separate Roll Sampler are left out.',
+    description: 'Statistics on your own rolls, per character: successes, botches, 1s and 10s for each kind of roll, next to the exact odds. No dates or single dice are kept.',
+    note: 'Open it with Roll log in the toolkit\'s part of the Settings tab. Only rolls made while the page is open count.',
     actions: [{ label: 'Open roll log…', run: () => rollLogApi?.open() }],
     start(c) {
       // { [character]: { [labels|pool|diff]: { labels, pool, diff, n, dice, ones, tens, sux, botches, fails, hist: { [net]: count } } } }
@@ -5864,8 +5864,8 @@
   defineModule({
     id: 'reminders',
     name: 'Reminders',
-    description: 'Reminders for things the game won\'t remind you of (feeding a ghoul, ...): in X hours, at a time of day (yours or the game\'s), or every X days since you last did it.',
-    note: 'Open it from the toolkit section of the Settings tab ("Reminders"). Reminders only go off while a PbN page is open; anything that came due while it was closed shows as soon as you open one.',
+    description: 'For what the game won\'t remind you of, like feeding a ghoul: in X hours, at a time of day (yours or the game\'s), or X days after you last did it.',
+    note: 'Open it with Reminders in the toolkit\'s part of the Settings tab. They only go off while a PbN page is open; anything that came due meanwhile shows when you open one.',
     actions: [{ label: 'Open reminders…', run: () => remindersApi?.open() }],
     start(c) {
       // [{ id, char, text, kind: 'once'|'daily'|'every', due,
@@ -6335,7 +6335,7 @@
           ? [`On. Your separate "PbN ${m.name}" script is still installed and stepping aside; you can uninstall it.`, 'legacy']
           : ['On.', ''];
       default:
-        return ['On (starts on the next page load).', ''];
+        return ['On after the next reload.', ''];
     }
   }
 
@@ -6412,7 +6412,7 @@
           const b = el('button', { type: 'button', className: 'pbn-tk-btn', textContent: a.label });
           const available = status[m.id] === 'on';
           b.disabled = !available;
-          if (!available) b.title = 'Available while this feature is running in the toolkit';
+          if (!available) b.title = 'Works once this feature is on (after a reload)';
           b.addEventListener('click', () => { close(); a.run(); });
           opts.append(b);
         });
@@ -6437,10 +6437,10 @@
       el('div', { className: 'pbn-tk__head' },
         el('span', { className: 'pbn-tk__title', textContent: 'PbN Toolkit' }),
         el('span', { className: 'pbn-tk__version', textContent: `v${TK_VERSION}` }), x),
-      el('div', { className: 'pbn-tk__intro', textContent: 'Switch features on or off and adjust their settings. Everything is stored in this browser.' }),
+      el('div', { className: 'pbn-tk__intro', textContent: 'Turn features on or off and change how they work. Everything is saved in this browser.' }),
       dirtyBar, body,
       el('div', { className: 'pbn-tk__foot' },
-        el('span', { className: 'pbn-tk__foot-note', textContent: 'Backup or move your toolkit data (button lists, presets, languages, names, card order).' }),
+        el('span', { className: 'pbn-tk__foot-note', textContent: 'Back up your toolkit data, or move it to another browser.' }),
         exportBtn, importBtn, closeBtn));
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
