@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.26.2
+// @version      1.26.3
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.26.2';
+  const TK_VERSION = '1.26.3';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -3073,7 +3073,11 @@
             // "A *tall* figure" comes as "A <em>tall</em> figure".
             const map = mapText(runUntil(node, el => /^(BR|DIV|STRONG)$/.test(el.tagName) || (el.tagName === 'EM' && /^\s*\(/.test(el.textContent))));
             const from = map.text.indexOf(lead[1]) + lead[1].length;
-            if (map.text.slice(from).trim()) { wrapAt(map, from, map.text.length); continue; }
+            // An em dash always ends the name: "• Jane Doe — <em>There is a
+            // restlessness…</em>" puts a state line after it, not in brackets.
+            const dash = map.text.indexOf('—', from);
+            const end = dash >= 0 ? dash : map.text.length;
+            if (map.text.slice(from, end).trim()) { wrapAt(map, from, end); continue; }
             // A short desc written as *…* comes as italics: "You look at <em>A tall
             // figure</em>". The "(short desc)" and "(breathing)" brackets are italics too.
             const em = node.nextSibling;
