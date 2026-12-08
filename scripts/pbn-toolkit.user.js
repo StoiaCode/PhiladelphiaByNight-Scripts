@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.26.3
+// @version      1.26.4
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.26.3';
+  const TK_VERSION = '1.26.4';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4296,16 +4296,19 @@
         const display = displayOf(orig);
         // In the room right now: the desc they wear now beats the one from the last look.
         const here = self ? null : hereAs(orig);
-        const shortDesc = (here && here.desc && keyOf(here.desc) !== keyOf(here.name) ? here.desc : '') || namedLook(orig)?.sub || '';
+        const descNow = here && here.desc && keyOf(here.desc) !== keyOf(here.name) ? here.desc : '';
+        const shortDesc = descNow || namedLook(orig)?.sub || '';
+        // Labelled, and above the other appearances, so the current one can't be mistaken for an old one.
+        const label = text => c.el('span', { className: 'pbn-dos__label', textContent: text });
         const aliases = self ? ['yourself'] : looks.filter(l => keyOf(l) !== keyOf(display) && keyOf(l) !== keyOf(shortDesc));
         P.who.textContent = '';
         P.who.append(...[
           c.el('div', { className: 'pbn-dos__top' }, c.el('div', { className: 'pbn-dos__name', textContent: display },
             here ? c.el('span', { className: 'pbn-dos__here', textContent: 'here', title: 'In the room with you right now' + (keyOf(here.name) !== keyOf(display) ? ', as ' + here.name : '') }) : null),
             c.el('div', { className: 'pbn-dos__actions' }, lookBtn, whisperBtn, followBtn, colorBtn, self ? null : edit)),
-          self ? c.el('div', { className: 'pbn-dos__alias', textContent: 'yourself' })
-            : aliases.length ? c.el('div', { className: 'pbn-dos__alias', textContent: (person?.name ? 'Seen as: ' : 'Also seen as: ') + aliases.join(' · ') }) : null,
-          shortDesc ? c.el('div', { className: 'pbn-dos__alias', textContent: shortDesc }) : null,
+          self ? c.el('div', { className: 'pbn-dos__alias', textContent: 'yourself' }) : null,
+          shortDesc ? c.el('div', { className: 'pbn-dos__alias' }, label(descNow ? 'Now: ' : 'At your last look: '), shortDesc) : null,
+          !self && aliases.length ? c.el('div', { className: 'pbn-dos__alias' }, label('Also seen as: '), aliases.join(' · ')) : null,
         ].filter(Boolean));
         const sug = look && suggestFor(keyOf(look.as));
         if (sug) {
@@ -4405,6 +4408,7 @@
           color: #8fe0aa; font-size: .62em; font-weight: normal; letter-spacing: .5px; text-transform: uppercase;
         }
         .pbn-dos__here::before { content: '● '; }
+        .pbn-dos__label { font-style: normal; color: #7d6f62; }
         .pbn-dos__alias { margin-top: 3px; color: #9a8a7a; font-size: .9em; font-style: italic; overflow-wrap: anywhere; }
         #pbn-dossier .pbn-tk-menu__head {
           display: flex; justify-content: space-between; gap: 10px; margin: 18px 0 8px; padding: 0 0 4px;
