@@ -33,6 +33,7 @@ account or server.
 - [Who's Here (toolkit only)](#whos-here-toolkit-only)
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
 - [Ambiance Mix (toolkit only)](#ambiance-mix-toolkit-only)
+- [Type Anywhere (toolkit only, off by default)](#type-anywhere-toolkit-only-off-by-default)
 - [Playtime (toolkit only)](#playtime-toolkit-only)
 - [Timers & Stats (toolkit only)](#timers--stats-toolkit-only)
 - [Roll Log (toolkit only)](#roll-log-toolkit-only)
@@ -456,6 +457,16 @@ part its own, on top of the game's slider:
 100% plays it as the game does, 0% silences it. Set indoors to 0 to lose the
 music and keep the rain, without touching anything as you walk in and out. The
 ping isn't affected, and the game's Ambiance switch has to stay on.
+
+---
+
+## Type Anywhere (toolkit only, off by default)
+
+Start typing anywhere on the play page and it goes into the command box, first
+letter included, as long as no other text field is selected. Shortcuts with
+Ctrl, Alt or Cmd, the arrow keys, Space, Enter and Esc keep doing what they
+did, and nothing is typed into the box behind an open dialog. Switch it on in
+the toolkit panel.
 
 ---
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.26.4
+// @version      1.27.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.26.4';
+  const TK_VERSION = '1.27.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5332,6 +5332,38 @@
         clearInterval(timer);
         INPUT.forEach(t => window.removeEventListener(t, touch, { capture: true }));
       });
+    },
+  });
+
+  // ==========================================================================
+  // MODULE: Type Anywhere
+  // ==========================================================================
+
+  defineModule({
+    id: 'typeanywhere',
+    name: 'Type Anywhere',
+    description: 'Start typing anywhere on the play page and it goes into the command box, as long as no other text field is selected.',
+    note: 'Shortcuts with Ctrl, Alt or Cmd, the arrow keys, Space, Enter and Esc keep doing what they did.',
+    defaultOff: true,
+    start(c) {
+      // A typed character with nothing editable focused goes to the end of
+      // the command box, which keeps the focus for the rest. Skipped while a
+      // dialog is open (the game's or the toolkit's), so it never types into
+      // the box behind one.
+      const editable = el => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+      const dialogOpen = () => !!document.querySelector('.q-dialog, [aria-modal="true"]');
+      function onKey(e) {
+        if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key.length !== 1 || e.key === ' ') return; // only visible characters; Space keeps scrolling
+        if (editable(document.activeElement) || dialogOpen()) return;
+        const input = c.findCommandInput();
+        if (!input || input.disabled || input.readOnly) return;
+        e.preventDefault();
+        input.focus();
+        c.setNativeValue(input, input.value + e.key);
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      c.onRoute(c.isPlay, () => document.addEventListener('keydown', onKey), () => document.removeEventListener('keydown', onKey));
     },
   });
 
