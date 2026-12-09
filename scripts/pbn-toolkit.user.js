@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.27.0
+// @version      1.27.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.27.0';
+  const TK_VERSION = '1.27.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5147,14 +5147,18 @@
         while (pts[pts.length - 1][1] < R(0.55, 0.95)) { const [x, y] = pts[pts.length - 1]; pts.push([x + R(-0.05, 0.05), y + R(0.03, 0.08)]); }
         return pts;
       }
+      // Fading: each layer has its own visibility (f) that eases in when its
+      // weather starts and out when it stops. A change of weather fades the old
+      // one out completely before the new one fades in; a change in strength
+      // (walking in or out) eases over instead of jumping.
+      const FADE_STEP = 1 / 90; // about 1.5 s at 60 frames a second
       function wxFrame() {
         wxRaf = 0;
-        const st = wxNow();
-        const kb = strength(st, 'bg'), ki = strength(st, 'img');
-        if (!kb && !ki) { dropLayers(); document.documentElement.removeAttribute('data-pbn-wx'); return; }
+        const want = wxNow();
         frameNo++;
+        const storming = want?.cond === 'storm' || ['bg', 'img'].some(k => wxLayers[k]?.st?.cond === 'storm');
         // lightning timing
-        if (st.cond === 'storm') {
+        if (storming) {
           const now = performance.now();
           if (now >= nextBolt) {
             flash = 1; boltPath = Math.random() < 0.6 ? makeBolt() : null;
@@ -5163,12 +5167,30 @@
           }
           flash *= 0.86;
         } else flash = 0;
-        document.documentElement.setAttribute('data-pbn-wx', st.cond);
-        const bg = kb ? layer('bg') : null, img = ki ? layer('img') : null;
-        if (!kb && wxLayers.bg) { wxLayers.bg.cv.remove(); wxLayers.bg = null; }
-        if (!ki && wxLayers.img) { wxLayers.img.cv.remove(); wxLayers.img = null; }
-        if (bg) drawLayer(bg, st, kb);
-        if (img) drawLayer(img, st, ki);
+        let alive = false;
+        for (const kind of ['bg', 'img']) {
+          const tk = strength(want, kind);
+          if (!wxLayers[kind] && !tk) continue;
+          const L = layer(kind);
+          if (!L) continue; // no room picture on this page
+          if (!L.st) { L.st = want; L.k = tk; L.f = 0; }
+          if (tk > 0 && L.st.cond === want.cond) {
+            L.st = want;
+            L.k += (tk - L.k) * 0.03;
+            L.f = Math.min(1, L.f + FADE_STEP);
+          } else {
+            L.f = Math.max(0, L.f - FADE_STEP);
+            if (L.f === 0) {
+              if (!tk) { L.cv.remove(); wxLayers[kind] = null; continue; }
+              L.st = want; L.k = tk; L.parts = []; L.haze = null; L.gusts = null; // the new weather, faded out
+            }
+          }
+          L.cv.style.opacity = String(L.f);
+          alive = true;
+          if (ACTIVE.has(L.st.cond)) drawLayer(L, L.st, Math.max(L.k, 0.05));
+        }
+        if (!alive) { document.documentElement.removeAttribute('data-pbn-wx'); return; }
+        document.documentElement.setAttribute('data-pbn-wx', wxLayers.bg?.st?.cond || wxLayers.img?.st?.cond || '');
         wxRaf = requestAnimationFrame(wxFrame);
       }
       function wxKick() { if (!wxRaf && WX && !calm()) { frameNo = 0; wxRaf = requestAnimationFrame(wxFrame); } }
