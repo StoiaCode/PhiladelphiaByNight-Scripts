@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.27.1
+// @version      1.28.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.27.1';
+  const TK_VERSION = '1.28.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4733,6 +4733,7 @@
         preview: () => { touchesApi?.flinch(); setTimeout(() => touchesApi?.bleed(), 700); } },
       { key: 'dawn', label: 'Dawn: a glow, then the page burns at 6 AM', type: 'toggle', default: true, preview: () => touchesApi?.dawnPreview() },
       { key: 'weather', label: 'Weather behind the page and in the room picture', type: 'toggle', default: true, preview: () => touchesApi?.weatherPreview() },
+      { key: 'snowcaps', label: 'Snow settles on the panels while it snows', type: 'toggle', default: true, preview: () => touchesApi?.capsPreview() },
     ],
     start(c) {
       const BAT = opt('touches', 'bat', true), ROLLS = opt('touches', 'rolls', true), DAWN = opt('touches', 'dawn', true);
@@ -4925,7 +4926,7 @@
           const front = 1.1 * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2); // ease in and out
           const reveal = t > T_HOLD ? Math.min(1.05, (t - T_HOLD) / (T_END - T_HOLD) * 1.05) : 0;
           const feeding = t < T_HOLD;
-          if (!peaked && t >= T_BURN) { peaked = true; setGlow(0); } // the glow goes under the char
+          if (!peaked && t >= T_BURN) { peaked = true; setGlow(0); meltCaps(); } // the glow goes under the char
           const band = [];
           for (let i = 0; i < N; i++) {
             const v = field[i], o = i * 4;
@@ -5013,7 +5014,8 @@
         const vis = Number(w.visibility);
         return { cond: String(w.condition || 'clear'), precip: Math.max(0, Math.min(10, Number(w.precipitation) || 0)),
           vis: Number.isFinite(vis) ? Math.max(0, Math.min(1, vis)) : 1, inside: !!room.indoor,
-          bleed: Number.isFinite(Number(room.weatherBleed)) ? Math.max(0, Math.min(1, Number(room.weatherBleed))) : 1 };
+          bleed: Number.isFinite(Number(room.weatherBleed)) ? Math.max(0, Math.min(1, Number(room.weatherBleed))) : 1,
+          temp: Number(w.temperature) };
       }
       const wxNow = () => wxForced || wxReal;
       const ACTIVE = new Set(['rain', 'storm', 'snow', 'fog', 'wind']);
@@ -5215,7 +5217,108 @@
         next();
       }
 
-      touchesApi = { bat, flinch, bleed, dawnPreview, burn, weatherPreview };
+      // ---- Snow caps. While it snows in your area (inside or out: the room's
+      // weather), snow piles up on the top edges of the tab bar, the chat, the
+      // command bar, the room picture and the map, hanging over their corners
+      // with the odd icicle. It melts above +1 °C, and the new night starts
+      // without it (the dawn fire melts it). Each cap's shape is fixed for the
+      // night; the amount survives a reload. Drawn on a layer above the panels
+      // that only covers their top edges and lets clicks through.
+      const CAPS = opt('touches', 'snowcaps', true);
+      const CAP_KEY = 'pbn-snowcaps'; // { night, amount: 0..1, at }
+      // [id, element, how tall the pile may get]: low where something sits right above (the chat has the presence bar)
+      const CAP_SPOTS = [['tabs', '.chat-tab-bar', 18], ['chat', '.chat-container', 10], ['input', '.command-bar', 14], ['image', '.room-image-wrap', 24], ['map', '.map-zone', 14]];
+      const OVER = 7; // how far a cap hangs past each side
+      const nightKey = () => {
+        const now = Date.now(), d = new Date(now);
+        let st0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + nightStart() * 60000;
+        if (st0 > now) st0 -= 86400000;
+        return new Date(st0).toISOString().slice(0, 10);
+      };
+      let caps = (() => {
+        try { const v = JSON.parse(localStorage.getItem(CAP_KEY) || 'null'); if (v && Number.isFinite(v.amount)) return v; } catch (e) { /* fresh */ }
+        return { night: '', amount: 0, at: Date.now() };
+      })();
+      let capForce = 0, capLayer = null, capTimer = null, capSaved = 0;
+      const capsSave = () => { try { localStorage.setItem(CAP_KEY, JSON.stringify(caps)); } catch (e) { /* stays in memory */ } };
+      function meltCaps() { if (caps.amount > 0) { caps.amount = 0; capsSave(); drawCaps(); } }
+      function capsTick() {
+        const now = Date.now();
+        const dt = Math.min(60, Math.max(0, (now - (caps.at || now)) / 1000)); // a long gap (page closed) adds nothing
+        caps.at = now;
+        const key = nightKey();
+        if (caps.night !== key) { caps.night = key; caps.amount = 0; }
+        const w = readWeather();
+        if (w) {
+          // moderate snow fills a cap in about 45 minutes; above +1 °C it melts in about 8
+          if (w.cond === 'snow') caps.amount = Math.min(1, caps.amount + dt * (0.3 + w.precip * 0.14) / 2700);
+          else if (Number.isFinite(w.temp) && w.temp > 33.8) caps.amount = Math.max(0, caps.amount - dt / 480);
+        }
+        if (now - capSaved > 20000) { capSaved = now; capsSave(); }
+        drawCaps();
+      }
+      // A small seeded random (the same shape for the same panel all night).
+      function seeded(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+        return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+      }
+      function capSvg(id, width, maxH, amt) {
+        const rnd = seeded(id + '|' + caps.night);
+        const W = width + 2 * OVER, h = 2 + amt * maxH;
+        const dropL = 5 + rnd() * 6, dropR = 5 + rnd() * 6;
+        const n = Math.max(5, Math.round(W / 38)); // few, broad drifts
+        const raw = Array.from({ length: n }, () => rnd());
+        const base = h + 2;
+        const pts = raw.map((v, i) => {
+          const sm = (raw[Math.max(0, i - 1)] + v * 2 + raw[Math.min(n - 1, i + 1)]) / 4;
+          return [OVER * 0.35 + (W - OVER * 0.7) * (i / (n - 1)), base - h * (0.25 + 0.75 * sm)];
+        });
+        const ice = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => ({ x: OVER + 10 + rnd() * (width - 20), len: (2 + rnd() * 7) * Math.min(1, amt * 1.4), w: 3 + rnd() * 2.5 }))
+          .filter(i => i.len > 1.5).sort((a, b) => b.x - a.x);
+        const f = v => v.toFixed(1);
+        let d = 'M0 ' + f(base + dropL) + ' Q' + f(-1) + ' ' + f(pts[0][1]) + ' ' + f(pts[0][0]) + ' ' + f(pts[0][1]);
+        for (let i = 1; i < n - 1; i++) {
+          const [x, y] = pts[i], [x2, y2] = pts[i + 1];
+          d += ' Q' + f(x) + ' ' + f(y) + ' ' + f((x + x2) / 2) + ' ' + f((y + y2) / 2);
+        }
+        const last = pts[n - 1];
+        d += ' L' + f(last[0]) + ' ' + f(last[1]) + ' Q' + f(W + 1) + ' ' + f(last[1]) + ' ' + f(W) + ' ' + f(base + dropR);
+        d += ' Q' + f(W - OVER * 0.4) + ' ' + f(base + dropR + 2) + ' ' + f(W - OVER) + ' ' + f(base);
+        for (const i of ice) d += ' L' + f(i.x + i.w / 2) + ' ' + f(base) + ' L' + f(i.x) + ' ' + f(base + i.len) + ' L' + f(i.x - i.w / 2) + ' ' + f(base);
+        d += ' L' + f(OVER) + ' ' + f(base) + ' Q' + f(OVER * 0.4) + ' ' + f(base + dropL + 2) + ' 0 ' + f(base + dropL) + ' Z';
+        const H = base + Math.max(dropL, dropR, ...ice.map(i => i.len), 0) + 4;
+        const gid = 'pbn-cap-g-' + id;
+        return { W, H, top: base, html: '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e8eef8"/><stop offset="1" stop-color="#a9bad3"/></linearGradient></defs>'
+          + '<path d="' + d + '" fill="url(#' + gid + ')"/>' };
+      }
+      function drawCaps() {
+        const amt = Math.max(capForce, caps.amount);
+        if (!CAPS || amt < 0.02 || !c.isPlay()) { capLayer?.remove(); capLayer = null; return; }
+        if (!capLayer) { capLayer = c.el('div', { className: 'pbn-caps' }); capLayer.setAttribute('aria-hidden', 'true'); document.body.append(capLayer); }
+        for (const [id, sel, maxH] of CAP_SPOTS) {
+          const target = document.querySelector(sel);
+          let el = capLayer.querySelector('[data-cap="' + id + '"]');
+          const r = target && target.getClientRects().length ? target.getBoundingClientRect() : null;
+          if (!r || r.width < 30 || r.height < 6) { el?.remove(); continue; }
+          const sig = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(amt * 60), caps.night].join('|');
+          if (el && el.dataset.sig === sig) continue;
+          const cap = capSvg(id, r.width, maxH, amt);
+          if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); el.dataset.cap = id; capLayer.append(el); }
+          el.dataset.sig = sig;
+          el.setAttribute('width', cap.W); el.setAttribute('height', cap.H); el.setAttribute('viewBox', '0 0 ' + cap.W + ' ' + cap.H);
+          el.style.left = (r.left - OVER) + 'px'; el.style.top = (r.top - cap.top) + 'px';
+          el.innerHTML = cap.html;
+        }
+      }
+      let capPreviewT = null;
+      function capsPreview() {
+        clearTimeout(capPreviewT);
+        capForce = 1; drawCaps();
+        capPreviewT = setTimeout(() => { capForce = 0; drawCaps(); }, 8000);
+      }
+
+      touchesApi = { bat, flinch, bleed, dawnPreview, burn, weatherPreview, capsPreview };
 
       // ---- Triggers
       let lastGm = null, timer = null;
@@ -5245,6 +5348,8 @@
         /* Weather sits under everything (the panels cover it); header and footer let some of it through. */
         .pbn-wx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
         .pbn-wx-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        .pbn-caps { position: fixed; inset: 0; z-index: 1900; pointer-events: none; overflow: hidden; }
+        .pbn-caps svg { position: absolute; overflow: visible; filter: drop-shadow(0 1px 1px #0009); }
         html[data-pbn-wx] .pbn-header { background: linear-gradient(#12101aa8, #1a1420a8) !important; }
         html[data-pbn-wx] .pbn-footer { background: #0c090d9e !important; }
         .pbn-dawn {
@@ -5259,6 +5364,7 @@
         timer = setInterval(tick, 10000);
         window.addEventListener('pbn-roll', onRoll);
         if (WX) { wxSync(); wxTimer = setInterval(wxSync, 2000); }
+        if (CAPS) { capsTick(); capTimer = setInterval(capsTick, 2000); window.addEventListener('resize', drawCaps); }
       }, () => {
         clearInterval(timer);
         window.removeEventListener('pbn-roll', onRoll);
@@ -5266,6 +5372,10 @@
         clearInterval(wxTimer); clearTimeout(wxPreviewT);
         cancelAnimationFrame(wxRaf); wxRaf = 0; wxForced = null; wxReal = null;
         dropLayers(); document.documentElement.removeAttribute('data-pbn-wx');
+        clearInterval(capTimer); clearTimeout(capPreviewT); capForce = 0;
+        window.removeEventListener('resize', drawCaps);
+        if (CAPS) capsSave();
+        capLayer?.remove(); capLayer = null;
       });
     },
   });

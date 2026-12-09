@@ -435,6 +435,10 @@ Small things, for the atmosphere:
   gaps between the panels, faintly through header and footer, and in the room
   picture, which becomes a window outside. Rain, storms with lightning, snow,
   fog and wind. Indoors only a little gets through, in a sealed haven none.
+- **Snow on the panels**: while it snows where you are, indoors or out, snow
+  piles up on the tab bar, the chat, the command bar, the room picture and the
+  map, hanging over their corners. It melts above +1 °C, and the dawn fire
+  burns it away.
 
 Each has a switch in the panel, and the faint ▸ at its end shows it. The roll
 effects need the [Roll Log](#roll-log-toolkit-only). With "reduce motion" set
