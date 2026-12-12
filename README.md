@@ -34,6 +34,7 @@ account or server.
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
 - [Ambiance Mix (toolkit only)](#ambiance-mix-toolkit-only)
 - [Type Anywhere (toolkit only, off by default)](#type-anywhere-toolkit-only-off-by-default)
+- [Retainer Line (toolkit only)](#retainer-line-toolkit-only)
 - [Playtime (toolkit only)](#playtime-toolkit-only)
 - [Timers & Stats (toolkit only)](#timers--stats-toolkit-only)
 - [Roll Log (toolkit only)](#roll-log-toolkit-only)
@@ -471,6 +472,28 @@ letter included, as long as no other text field is selected. Shortcuts with
 Ctrl, Alt or Cmd, the arrow keys, Space, Enter and Esc keep doing what they
 did, and nothing is typed into the box behind an open dialog. Switch it on in
 the toolkit panel.
+
+---
+
+## Retainer Line (toolkit only)
+
+A second line above the command box for playing your retainer, so you don't
+type `/retainer <name> …` every time. It gets your household from the game,
+so there's nothing to set up.
+
+- Type and press Enter to pose them: `checks the lock` sends
+  `/retainer Marisol pose checks the lock`.
+- The buttons send **heel**, **follow**, **home** and **tend**.
+- Start with `/` for any other order: `/guard`, `/watch`,
+  `/errand silver stock 3`, `/introduce tall man`.
+- With more than one retainer, pick who the line speaks for. A ● marks the ones
+  with you.
+
+It opens by itself when one of your retainers is in the room with you (or in
+the car with you), and folds into a small tab on the command box's edge when
+none is. The tab shows who's with you and a **!** when one is growing restless;
+click it to open the line anyway, for example to call someone with **heel**.
+Players without retainers never see it.
 
 ---
 
