@@ -478,8 +478,10 @@ the toolkit panel.
 ## Retainer Line (toolkit only)
 
 A second line above the command box for playing your retainer, so you don't
-type `/retainer <name> …` every time. It gets your household from the game,
-so there's nothing to set up.
+type `/retainer <name> …` every time. Open the game's `/retainer` window
+once and it learns your retainers' names from it (again whenever you open it,
+so new hires and dismissals carry over). It never asks the server anything
+itself.
 
 - Type and press Enter to pose them: `checks the lock` sends
   `/retainer Marisol pose checks the lock`.
@@ -489,11 +491,11 @@ so there's nothing to set up.
 - With more than one retainer, pick who the line speaks for. A ● marks the ones
   with you.
 
-It opens by itself when one of your retainers is in the room with you (or in
-the car with you), and folds into a small tab on the command box's edge when
-none is. The tab shows who's with you and a **!** when one is growing restless;
-click it to open the line anyway, for example to call someone with **heel**.
-Players without retainers never see it.
+It opens by itself when one of your retainers shows up among the people in the
+room, and folds into a small tab on the command box's edge when none is. The
+tab shows who the line speaks for, with a ● when they're here; click it to open
+the line anyway, for example to call someone with **heel**. Players without
+retainers never see it.
 
 ---
 

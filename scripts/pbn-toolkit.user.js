@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.29.0
+// @version      1.29.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.29.0';
+  const TK_VERSION = '1.29.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5510,102 +5510,68 @@
     id: 'retainer',
     name: 'Retainer Line',
     description: 'A second line above the command box for playing your retainer. Type and press Enter to pose them; the buttons give the usual orders.',
-    note: 'It opens by itself when one of your retainers is in the room with you and folds into a small tab when none is. Start with / for any other order: /guard, /errand silver stock 3.',
+    note: "Open the game's /retainer window once so it learns who your retainers are. It opens by itself when one is in the room with you and folds into a small tab when none is. Start with / for any other order: /guard, /errand silver stock 3.",
     settings: [
       { key: 'auto', label: 'Open when a retainer is in the room with you', type: 'toggle', default: true },
     ],
     start(c) {
-      // The household comes from the game itself: the same "retainer:state"
-      // request its /retainer window makes, answered with your retainers and
-      // where each one is. It's asked when you change rooms, when the room's
-      // occupants change (a retainer walking in), after an order, and every
-      // few minutes while you have anyone. With no household it's asked once
-      // and then only rarely; the game's own window refreshes it too, since
-      // every answer is listened to.
+      // Never asks the server anything. The names come from the game's own
+      // /retainer window: whenever it loads your household, the answer
+      // ("retainer:state") is listened to and the names are kept per
+      // character. Whether one is with you comes from the room's occupant
+      // list, the same one Who's Here uses, matched by name.
       const AUTO = opt('retainer', 'auto', true);
-      const PICK_KEY = 'pbn-retainer'; // { [character]: retainer id }
-      const MIN_GAP = 3000, POLL_HAVE = 5 * 60 * 1000, POLL_NONE = 15 * 60 * 1000;
+      const KEY = 'pbn-retainer'; // { [character]: { names: [..], pick: name } }
       const ORDERS = [['heel', 'Come to you'], ['follow', 'Follow you as you move'], ['home', 'Go home'], ['tend', 'See to them and renew their hold']];
+      const keyOf = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-      let sock = null, household = null, disabled = false;
-      let lastAsk = 0, askT = null, pollT = null, tickT = null, laterT = [];
-      let roomKey = null, occSig = null, wasHere = null, open = false;
+      let sock = null, tickT = null, wasHere = null, open = false, hereSet = new Set();
       let box = null, tab = null, line = null, who = null, stat = null, input = null;
 
-      const charKey = () => String(c.getCharName() || '').toLowerCase();
-      function pickedId() { try { return JSON.parse(localStorage.getItem(PICK_KEY) || '{}')[charKey()]; } catch (e) { return undefined; } }
-      function setPicked(id) {
-        try { const m = JSON.parse(localStorage.getItem(PICK_KEY) || '{}') || {}; m[charKey()] = id; localStorage.setItem(PICK_KEY, JSON.stringify(m)); } catch (e) { /* session only */ }
+      const charKey = () => keyOf(c.getCharName());
+      function loadAll() { try { const m = JSON.parse(localStorage.getItem(KEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+      function mine() {
+        const v = loadAll()[charKey()];
+        return v && typeof v === 'object' && Array.isArray(v.names) ? v : { names: [], pick: null };
       }
-
-      const list = () => (household?.retainers || []).filter(r => r && typeof r.name === 'string' && r.name.trim());
-      // With you: in the room, or in the car with you.
-      const withYou = r => r.state !== 'frozen' && r.presence === 'present' && !!(r.here || r.wheel || r.riding);
+      function saveMine(v) {
+        const k = charKey();
+        if (!k) return;
+        try { const m = loadAll(); m[k] = v; localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* session only */ }
+      }
+      const list = () => mine().names.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim());
+      const withYou = n => hereSet.has(keyOf(n));
       function current() {
-        const all = list();
-        return all.find(r => String(r.id) === String(pickedId())) || all.find(withYou) || all[0] || null;
+        const all = list(), pick = mine().pick;
+        return all.find(n => keyOf(n) === keyOf(pick)) || all.find(withYou) || all[0] || null;
       }
-      // Short versions of the game's own household lines.
-      function statusOf(r) {
-        let s;
-        if (r.state === 'frozen') s = 'Waits for your return';
-        else if (r.presence === 'en_route') s = 'On the way';
-        else if (r.presence === 'present') {
-          s = r.wheel ? 'At the wheel' : r.riding ? 'Rides with you'
-            : r.order === 'follow' ? (r.here ? 'Stays close to you' : 'Keeping back until they can reach you')
-            : r.order === 'guard' ? (r.here ? 'Keeping your door' : 'Keeps your door')
-            : r.order === 'watch' && !r.resolved ? (r.here ? 'Keeps watch here until dawn' : 'Keeps watch until dawn')
-            : r.order === 'clean' && r.lingering ? 'Was seen, keeping their head down'
-            : r.order === 'clean' && !r.resolved ? (r.here ? 'Seeing to things' : 'Out seeing to things')
-            : r.here ? 'Here with you' : 'In the city, not in this room';
-        } else s = r.order === 'errand' ? 'Out on an errand until dawn' : 'Waits to be called';
-        const warn = r.state === 'frozen' ? '' : r.stage === 'slipping' ? 'Growing restless. Tend them soon.'
-          : (r.stage === 'refusing' || r.stage === 'gone') ? 'They will leave soon unless you tend them.' : '';
-        return { text: s, warn };
-      }
+      function setPicked(name) { const v = mine(); v.pick = name; saveMine(v); }
 
+      // Only the names are kept; the rest of the answer is left alone.
       function onState(d) {
-        if (!d || typeof d !== 'object') return;
-        if (d.disabled) { disabled = true; household = null; render(); return; }
-        if (d.ok === false || !Array.isArray(d.retainers)) return; // keep what we had
-        disabled = false;
-        household = d;
-        schedulePoll();
+        if (!d || typeof d !== 'object' || !Array.isArray(d.retainers) || !charKey()) return;
+        const names = d.retainers.map(r => (r && typeof r.name === 'string' ? r.name.trim() : '')).filter(Boolean);
+        const v = mine();
+        v.names = names;
+        if (v.pick && !names.some(n => keyOf(n) === keyOf(v.pick))) v.pick = null;
+        saveMine(v);
         render();
       }
-      function ask(force) {
-        if (!sock || disabled || !sock.connected) return;
-        const wait = lastAsk + MIN_GAP - Date.now();
-        if (!force && wait > 0) { clearTimeout(askT); askT = setTimeout(() => ask(true), wait); return; }
-        clearTimeout(askT);
-        lastAsk = Date.now();
-        sock.emit('retainer:state');
-      }
-      function schedulePoll() {
-        clearTimeout(pollT);
-        pollT = setTimeout(() => ask(), list().length ? POLL_HAVE : POLL_NONE);
-      }
-
       function attach() {
         const s = c.findSocket();
         if (s === sock) return;
         sock?.off('retainer:state', onState);
         sock = s;
-        if (!sock) return;
-        sock.on('retainer:state', onState);
-        ask(true);
+        sock?.on('retainer:state', onState);
       }
 
       function send(rest) {
-        const r = current();
-        if (!r || !rest) return;
-        c.sendCommand(`/retainer ${r.name.trim()} ${rest}`).then(() => {
+        const name = current();
+        if (!name || !rest) return;
+        c.sendCommand(`/retainer ${name} ${rest}`).then(() => {
           // sendCommand puts the focus in the command box; hand it back.
           if (open && input?.isConnected) input.focus();
         });
-        // Orders take "a little while"; look again once they've had time.
-        laterT.forEach(clearTimeout);
-        laterT = [setTimeout(() => ask(true), 2500), setTimeout(() => ask(true), 20000)];
       }
 
       function build() {
@@ -5639,7 +5605,7 @@
       }
 
       function render() {
-        const all = disabled ? [] : list();
+        const all = list();
         if (!all.length) { box?.remove(); return; }
         const cmd = document.querySelector('.command-bar');
         if (!cmd) return;
@@ -5652,28 +5618,29 @@
           if (AUTO) open = anyHere;
           // A retainer turning up becomes the one the line speaks for, unless
           // the one picked is here too.
-          if (anyHere && !withYou(current() || {})) setPicked(all.find(withYou).id);
+          if (anyHere) {
+            const p = withYou(current()) ? current() : all.find(withYou);
+            if (keyOf(mine().pick) !== keyOf(p)) setPicked(p);
+          }
           wasHere = anyHere;
         }
-        const r = current();
-        const st = statusOf(r);
-        const here = withYou(r);
-        const opts = all.map(x => x.name.trim() + (withYou(x) ? ' ●' : ''));
-        if (who.options.length !== all.length || [...who.options].some((o, i) => o.value !== String(all[i].id) || o.text !== opts[i])) {
-          who.replaceChildren(...all.map((x, i) => c.el('option', { value: String(x.id), textContent: opts[i] })));
+        const name = current();
+        const here = withYou(name);
+        const opts = all.map(n => n + (withYou(n) ? ' ●' : ''));
+        if (who.options.length !== all.length || [...who.options].some((o, i) => o.value !== all[i] || o.text !== opts[i])) {
+          who.replaceChildren(...all.map((n, i) => c.el('option', { value: n, textContent: opts[i] })));
         }
-        who.value = String(r.id);
+        who.value = name;
         who.hidden = all.length < 2;
-        const nameOnly = all.length < 2 ? r.name.trim() + ' · ' : '';
-        stat.textContent = nameOnly + st.text + (st.warn ? ' · ' + st.warn : '');
-        stat.classList.toggle('pbn-ret__stat--warn', !!st.warn);
-        stat.title = stat.textContent;
-        input.placeholder = here ? `What ${r.name.trim()} does…  (/order for anything else)` : `Not with you. heel calls them; /order for anything else`;
-        const tabText = (here ? '● ' : '') + r.name.trim() + (all.length > 1 ? ' +' + (all.length - 1) : '') + (st.warn ? ' !' : '') + (open ? ' ▾' : ' ▴');
+        const st = here ? 'Here with you' : 'Not in this room';
+        const t = (all.length < 2 ? name + ' · ' : '') + st;
+        if (stat.textContent !== t) stat.textContent = t;
+        stat.title = t;
+        input.placeholder = here ? `What ${name} does…  (/order for anything else)` : 'Not with you. heel calls them; /order for anything else';
+        const tabText = (here ? '● ' : '') + name + (all.length > 1 ? ' +' + (all.length - 1) : '') + (open ? ' ▾' : ' ▴');
         if (tab.textContent !== tabText) tab.textContent = tabText;
-        tab.title = (open ? 'Fold the retainer line away' : 'Open the retainer line') + '\n' + r.name.trim() + ': ' + st.text + (st.warn ? '\n' + st.warn : '');
+        tab.title = (open ? 'Fold the retainer line away' : 'Open the retainer line') + '\n' + name + ': ' + st;
         tab.classList.toggle('pbn-ret__tab--here', here);
-        tab.classList.toggle('pbn-ret__tab--warn', !!st.warn);
         tab.hidden = open;
         line.hidden = !open;
         tab.setAttribute('aria-expanded', String(open));
@@ -5682,17 +5649,7 @@
       function tick() {
         attach();
         const r = c.roomPeople();
-        if (r) {
-          const sig = r.people.map(p => p.name + '\u0001' + p.desc).sort().join('\u0002');
-          const moved = r.room !== roomKey;
-          if (moved || sig !== occSig) {
-            const first = roomKey === null;
-            roomKey = r.room;
-            occSig = sig;
-            // Someone came or went: only worth asking about if you have anyone.
-            if (!first && (moved || list().length)) ask();
-          }
-        }
+        if (r) hereSet = new Set(r.people.map(p => keyOf(p.name)));
         render();
       }
 
@@ -5707,7 +5664,6 @@
         .pbn-ret__tab[hidden], .pbn-ret__line[hidden], .pbn-ret__who[hidden] { display: none; }
         .pbn-ret__tab:hover, .pbn-ret__tab:focus-visible { color: #f3e6cf; border-color: #e0b84a; outline: none; }
         .pbn-ret__tab--here { color: #e8ddd0; border-color: #6b5836; }
-        .pbn-ret__tab--warn { color: #e0a060; border-color: #a0603088; }
         .pbn-ret__line {
           display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 5px 6px;
           background: #140a0a; border: 1px solid #5a121299; border-radius: 6px; font-size: 1rem;
@@ -5717,7 +5673,6 @@
         }
         .pbn-ret__who { flex: none; max-width: 14em; }
         .pbn-ret__stat { flex: 0 1 auto; max-width: 20em; color: #9a8a7a; font-size: .92rem; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .pbn-ret__stat--warn { color: #e0a060; }
         .pbn-ret__in { flex: 1 1 10em; min-width: 8em; }
         .pbn-ret__in:focus, .pbn-ret__who:focus { outline: none; border-color: #e0b84a; }
         .pbn-ret__btn {
@@ -5729,9 +5684,9 @@
       `);
 
       c.onRoute(c.isPlay, () => { tick(); tickT = setInterval(tick, 1000); }, () => {
-        clearInterval(tickT); clearTimeout(askT); clearTimeout(pollT); laterT.forEach(clearTimeout);
+        clearInterval(tickT);
         sock?.off('retainer:state', onState);
-        sock = null; household = null; roomKey = occSig = wasHere = null;
+        sock = null; wasHere = null; hereSet = new Set();
         box?.remove(); box = null;
       });
     },
