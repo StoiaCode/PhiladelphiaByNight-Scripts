@@ -485,8 +485,9 @@ itself.
 
 - Type and press Enter to pose them: `checks the lock` sends
   `/retainer Marisol pose checks the lock`.
-- The buttons send **heel**, **follow**, **home** and **tend**.
-- Start with `/` for any other order: `/guard`, `/watch`,
+- The buttons send **heel**, **follow** and **home**. `tend` has no button,
+  since it costs blood, Willpower or money: type `/tend`.
+- Start with `/` for any other order: `/tend`, `/guard`, `/watch`,
   `/errand silver stock 3`, `/introduce tall man`.
 - With more than one retainer, pick who the line speaks for. A ● marks the ones
   with you.

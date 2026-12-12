@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.29.1
+// @version      1.29.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.29.1';
+  const TK_VERSION = '1.29.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -444,10 +444,17 @@
         if (!tip || !input) return;
         applyStyles(tip);
         const r = (input.closest('.q-field__control') || input).getBoundingClientRect();
+        // The Retainer Line (or its tab on the box's edge) sits just above the
+        // box: float above whichever of them is showing.
+        let top = r.top;
+        for (const n of document.querySelectorAll('.pbn-ret__line:not([hidden]), .pbn-ret__tab:not([hidden])')) {
+          const t = n.getBoundingClientRect().top;
+          if (n.offsetParent && t < top) top = t;
+        }
         tip.style.left = 'auto';
         tip.style.top = 'auto';
         tip.style.right = `${Math.round(window.innerWidth - r.right)}px`;
-        tip.style.bottom = `${Math.round(window.innerHeight - r.top + GAP)}px`;
+        tip.style.bottom = `${Math.round(window.innerHeight - top + GAP)}px`;
       }
 
       const observer = new MutationObserver(reposition);
@@ -5509,8 +5516,8 @@
   defineModule({
     id: 'retainer',
     name: 'Retainer Line',
-    description: 'A second line above the command box for playing your retainer. Type and press Enter to pose them; the buttons give the usual orders.',
-    note: "Open the game's /retainer window once so it learns who your retainers are. It opens by itself when one is in the room with you and folds into a small tab when none is. Start with / for any other order: /guard, /errand silver stock 3.",
+    description: 'A second line above the command box for playing your retainer. Type and press Enter to pose them; the buttons send heel, follow and home.',
+    note: "Open the game's /retainer window once so it learns who your retainers are. It opens by itself when one is in the room with you and folds into a small tab when none is. Start with / for any other order: /tend, /guard, /errand silver stock 3.",
     settings: [
       { key: 'auto', label: 'Open when a retainer is in the room with you', type: 'toggle', default: true },
     ],
@@ -5522,7 +5529,7 @@
       // list, the same one Who's Here uses, matched by name.
       const AUTO = opt('retainer', 'auto', true);
       const KEY = 'pbn-retainer'; // { [character]: { names: [..], pick: name } }
-      const ORDERS = [['heel', 'Come to you'], ['follow', 'Follow you as you move'], ['home', 'Go home'], ['tend', 'See to them and renew their hold']];
+      const ORDERS = [['heel', 'Come to you'], ['follow', 'Follow you as you move'], ['home', 'Go home']];
       const keyOf = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
       let sock = null, tickT = null, wasHere = null, open = false, hereSet = new Set();
