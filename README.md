@@ -489,6 +489,7 @@ itself.
   since it costs blood, Willpower or money: type `/tend`.
 - Start with `/` for any other order: `/tend`, `/guard`, `/watch`,
   `/errand silver stock 3`, `/introduce tall man`.
+- **household** opens the game's `/retainer` window.
 - With more than one retainer, pick who the line speaks for. A ● marks the ones
   with you.
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.29.2
+// @version      1.29.3
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.29.2';
+  const TK_VERSION = '1.29.3';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5607,7 +5607,10 @@
         });
         const close = c.el('button', { type: 'button', className: 'pbn-ret__btn pbn-ret__close', textContent: '▾', title: 'Fold away' });
         close.addEventListener('click', () => { open = false; render(); });
-        line = c.el('div', { className: 'pbn-ret__line' }, who, stat, input, ...btns, close);
+        // The game's own household window; opening it also refreshes the names.
+        const house = c.el('button', { type: 'button', className: 'pbn-ret__btn pbn-ret__house', textContent: 'household', title: 'Open your household (/retainer)' });
+        house.addEventListener('click', () => c.sendCommand('/retainer'));
+        line = c.el('div', { className: 'pbn-ret__line' }, who, stat, input, ...btns, house, close);
         box = c.el('div', { className: 'pbn-ret' }, tab, line);
       }
 
@@ -5639,6 +5642,7 @@
         }
         who.value = name;
         who.hidden = all.length < 2;
+        stat.hidden = all.length > 1; // the picker's ● says it already
         const st = here ? 'Here with you' : 'Not in this room';
         const t = (all.length < 2 ? name + ' · ' : '') + st;
         if (stat.textContent !== t) stat.textContent = t;
@@ -5668,7 +5672,7 @@
           border: 1px solid #5a1212aa; border-radius: 999px; font: inherit; font-size: .9rem; line-height: 1.5;
           max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
-        .pbn-ret__tab[hidden], .pbn-ret__line[hidden], .pbn-ret__who[hidden] { display: none; }
+        .pbn-ret__tab[hidden], .pbn-ret__line[hidden], .pbn-ret__who[hidden], .pbn-ret__stat[hidden] { display: none; }
         .pbn-ret__tab:hover, .pbn-ret__tab:focus-visible { color: #f3e6cf; border-color: #e0b84a; outline: none; }
         .pbn-ret__tab--here { color: #e8ddd0; border-color: #6b5836; }
         .pbn-ret__line {
@@ -5688,6 +5692,7 @@
         }
         .pbn-ret__btn:hover, .pbn-ret__btn:focus-visible { color: #f3e6cf; border-color: #e0b84a; outline: none; }
         .pbn-ret__close { padding: 2px 8px; }
+        .pbn-ret__house { margin-left: 8px; color: #9a8a7a; border-style: dashed; }
       `);
 
       c.onRoute(c.isPlay, () => { tick(); tickT = setInterval(tick, 1000); }, () => {
