@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.30.1
+// @version      1.31.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.30.1';
+  const TK_VERSION = '1.31.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5832,15 +5832,18 @@
   defineModule({
     id: 'timers',
     name: 'Timers & Stats',
-    description: 'Your next income, XP from playing and logging in, when you can learn or teach again, and how long since you last drank from each blood bond. Plus playtime per character.',
+    description: 'Your next income, when you can learn or teach again, and how long since you last drank from each blood bond. An XP tracker that records your AP and shows when you can earn again, with a plain explanation of how XP works. Plus playtime per character.',
+    note: 'The XP tab only knows the AP earned while the play page is open with the toolkit on. To fill in the past week, import the JSON file from the game\'s "download your data" there.',
     actions: [{ label: 'Open timers & stats…', run: () => timersApi?.open() }],
     start(c) {
       // Read from the play page's own copy of your character (the game's
       // characterInfo). Only these fields, nothing else from it:
       //   last_income_at, last_learned_at, last_taught_at,
-      //   blood_bonds[].{bonded_to, bond_level, bond_cap, last_bonded_at}.
+      //   blood_bonds[].{bonded_to, bond_level, bond_cap, last_bonded_at},
+      //   and for the AP log: character_id, name, cur_xp, spent_xp, xp_ap_balance.
       // Never any "…_until" field: the game deliberately keeps those vague.
-      // XP is the server's own answer (see loadXp), never worked out here.
+      // The weekly XP row is the server's own answer (see loadXp); the XP tab
+      // is the toolkit's own count (see the AP log).
       const DAY = 86400000, WEEK = 7 * DAY;
       const char = () => { try { return c.findPlayInstance()?.proxy?.character || null; } catch (e) { return null; } };
       const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : null; };
@@ -5864,8 +5867,177 @@
         return n(Math.floor(d / 365.25), 'year');
       }
       const fmtTime = msv => { const m = Math.floor(msv / 60000); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
+      const clock = t => {
+        const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+        return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      };
 
       let panel = null, tab = 'timers', timer = null;
+
+      // ---- AP log. The game turns every 100 AP (activity points) into 1 XP,
+      // but only lets a character earn 100 AP in any 24 hours and 500 AP in
+      // any 7 days, both rolling. It never says when room comes back, so the
+      // toolkit keeps its own list of awards, per character, by watching the
+      // play page's own copy of the character: the game updates cur_xp and
+      // xp_ap_balance there on every award (socket "xp-update"). Nothing is
+      // asked of the server. The total ever earned in AP, (cur_xp + spent_xp)
+      // * 100 + xp_ap_balance, only goes up by awards (spending moves XP from
+      // cur to spent), so a rise of 1–20 AP is one award. Bigger jumps (XP
+      // handed out by staff, hunts) aren't AP and are left out.
+      // { [character_id]: { name, total, seen, since, imp, awards: [[ms, ap, how]] } }
+      //   how: 0 seen live, 1 earned while the toolkit wasn't watching (time is a guess), 2 from a GDPR export.
+      const AP_KEY = 'pbn-ap-log', CAP_DAY = 100, CAP_WEEK = 500;
+      const apAll = () => { try { const v = JSON.parse(localStorage.getItem(AP_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+      const fin = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      function apRec(r, now = Date.now()) {
+        const o = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+        const awards = (Array.isArray(o.awards) ? o.awards : [])
+          .filter(a => Array.isArray(a) && fin(a[0]) && a[0] > now - WEEK - DAY && a[0] <= now + 60000
+            && Number.isInteger(a[1]) && a[1] > 0 && a[1] <= CAP_WEEK && [0, 1, 2].includes(a[2]))
+          .map(a => [a[0], a[1], a[2]]).sort((a, b) => a[0] - b[0]).slice(-3000);
+        return { name: typeof o.name === 'string' ? o.name.slice(0, 120) : '', total: fin(o.total), seen: fin(o.seen), since: fin(o.since), imp: fin(o.imp), awards };
+      }
+      function apSave(id, rec) {
+        const all = apAll();
+        all[id] = rec;
+        try { localStorage.setItem(AP_KEY, JSON.stringify(all)); } catch (e) { /* storage full */ }
+      }
+      const watched = new Set(); // characters already checked once since this page loaded
+      function apSync() {
+        const ch = char(), id = ch?.character_id;
+        if (id == null || !/^\d+$/.test(String(id))) return;
+        const [cur, spent, bal] = ['cur_xp', 'spent_xp', 'xp_ap_balance'].map(k => (ch[k] === null || ch[k] === '' ? NaN : Number(ch[k])));
+        if (![cur, spent, bal].every(Number.isFinite)) return;
+        const total = (cur + spent) * 100 + bal, now = Date.now(), key = String(id);
+        const first = !watched.has(key);
+        watched.add(key);
+        const r = apRec(apAll()[key], now);
+        if (r.total === total && !first) return;
+        const d = r.total == null ? 0 : total - r.total;
+        // Seen live: one award. On first look after a break: whatever was earned meanwhile, timed now.
+        if (d > 0 && (first ? d <= CAP_WEEK : d <= 20)) r.awards.push([now, d, first ? 1 : 0]);
+        r.name = String(ch.name || r.name || '').slice(0, 120);
+        r.total = total; r.seen = now;
+        if (r.since == null) r.since = now;
+        apSave(key, r);
+        if (panel && tab === 'xp') render();
+      }
+      let apT = null;
+      c.onRoute(c.isPlay, () => { apSync(); apT = setInterval(apSync, 2000); }, () => clearInterval(apT));
+
+      // Window maths. awards: [[ms, ap], …]. AP earned in (T - span, T]:
+      const apUsed = (aw, T, span) => aw.reduce((s, a) => (a[0] > T - span && a[0] <= T ? s + a[1] : s), 0);
+      const apRoom = (aw, T) => Math.max(0, Math.min(CAP_DAY - apUsed(aw, T, DAY), CAP_WEEK - apUsed(aw, T, WEEK)));
+      // The moments after T when an award leaves one of the windows.
+      function apBreaks(aw, T, until = T + WEEK) {
+        const out = new Set();
+        for (const [t] of aw) for (const e of [t + DAY, t + WEEK]) if (e > T && e <= until) out.add(e);
+        return [...out].sort((a, b) => a - b);
+      }
+      // Earning as fast as the windows let you from `now`: when are `need` AP in?
+      // (Really 15 per post, 90 s apart at least, so this is the earliest.)
+      function apPlan(aw, now, need) {
+        const list = aw.filter(a => a[0] > now - WEEK).map(a => [a[0], a[1]]);
+        let left = need, T = now;
+        for (let guard = 0; left > 0 && guard < 400; guard++) {
+          const r = apRoom(list, T);
+          if (r > 0) { const x = Math.min(r, left); list.push([T, x]); left -= x; if (!left) return T; }
+          const nx = apBreaks(list, T, T + 2 * WEEK)[0];
+          if (nx == null) return null;
+          T = nx;
+        }
+        return left > 0 ? null : T;
+      }
+      // Earning nothing more: when room grows, and by how much.
+      function apFrees(aw, now, until) {
+        const out = [];
+        let prev = apRoom(aw, now);
+        for (const T of apBreaks(aw, now, until)) {
+          const r = apRoom(aw, T);
+          if (r > prev) out.push([T, r - prev]);
+          prev = r;
+        }
+        return out;
+      }
+
+      // ---- GDPR export (Account → download your data). Its XP table lists
+      // every AP award, but not whose: the rows come grouped by character
+      // (the time runs backwards where the next one starts), and an award
+      // for a line in a scene happened the very second that line was said,
+      // which the message log names. Only the last 8 days are kept, as
+      // [time, AP]; nothing else is taken from the file, and it never leaves
+      // the browser.
+      function apFromExport(doc, now = Date.now()) {
+        const T = doc && typeof doc === 'object' ? doc.tables : null;
+        const rows = v => (Array.isArray(v) ? v : []);
+        const firstList = o => (o && typeof o === 'object' ? Object.values(o).find(Array.isArray) || [] : []);
+        if (!T || !T.character_xp_events) throw new Error("this file has no XP table (character_xp_events)");
+        const exportedAt = Date.parse(doc.exported_at) || null;
+        const chars = rows(firstList(T.characters)).filter(x => x && Number.isInteger(x.character_id) && typeof x.name === 'string');
+        const idOf = new Map(chars.map(x => [x.name.trim().toLowerCase(), x]));
+        const said = new Map();
+        for (const list of Object.values(T.message_logs || {})) for (const m of rows(list)) {
+          if (m && typeof m.character_name === 'string' && typeof m.created_at === 'string') {
+            const s = said.get(m.created_at) || new Set();
+            s.add(m.character_name.trim().toLowerCase());
+            said.set(m.created_at, s);
+          }
+        }
+        const runs = [];
+        let last = '';
+        for (const e of rows(firstList(T.character_xp_events))) {
+          if (!e || typeof e.created_at !== 'string') continue;
+          if (!runs.length || e.created_at < last) runs.push([]);
+          runs[runs.length - 1].push(e);
+          last = e.created_at;
+        }
+        const from = now - WEEK - DAY, out = {};
+        for (const run of runs) {
+          // Name each award for a line by who said it; the rest of the run
+          // (logins, lines not found) gets the next named one's character,
+          // or the last one's at the end of the run.
+          const label = run.map(e => {
+            const s = e.source === 'social' ? said.get(e.created_at) : null;
+            return s && s.size === 1 ? [...s][0] : null;
+          });
+          for (let i = label.length - 2; i >= 0; i--) if (!label[i]) label[i] = label[i + 1];
+          for (let i = 1; i < label.length; i++) if (!label[i]) label[i] = label[i - 1];
+          run.forEach((e, i) => {
+            const ap = e.ap_awarded, t = Date.parse(e.created_at), who = label[i] && idOf.get(label[i]);
+            if (!who || !(e.source === 'social' || e.source === 'login') || !Number.isInteger(ap) || ap <= 0 || ap > 20 || !(t > from)) return;
+            (out[who.character_id] ||= { name: who.name, awards: [] }).awards.push([t, ap]);
+          });
+        }
+        return { exportedAt, chars: out };
+      }
+      function importExport() {
+        const input = el('input', { type: 'file', accept: '.json,application/json' });
+        input.addEventListener('change', async () => {
+          const file = input.files?.[0];
+          if (!file) return;
+          let res;
+          try { res = apFromExport(JSON.parse(await file.text())); } catch (e) { alert(`That file couldn't be read as a PbN data export: ${e.message}`); return; }
+          const all = apAll(), now = Date.now(), lines = [];
+          for (const [id, o] of Object.entries(res.chars)) {
+            const r = apRec(all[id], now);
+            // What the toolkit saw itself wins; the export fills in the time before.
+            const upTo = r.since ?? Infinity;
+            r.awards = r.awards.filter(a => a[2] !== 2).concat(o.awards.filter(a => a[0] < upTo).map(a => [a[0], a[1], 2]));
+            r.awards.sort((a, b) => a[0] - b[0]);
+            r.name ||= o.name;
+            r.imp = res.exportedAt;
+            all[id] = apRec(r, now);
+            lines.push(`${o.name}: ${o.awards.length} award${o.awards.length === 1 ? '' : 's'}`);
+          }
+          try { localStorage.setItem(AP_KEY, JSON.stringify(all)); } catch (e) { alert('Not enough room in this browser to keep it.'); return; }
+          const age = res.exportedAt ? Math.round((now - res.exportedAt) / 3600000) : null;
+          alert(lines.length
+            ? `From the last 8 days:\n${lines.join('\n')}` + (age > 12 ? `\n\nThe export is ${age} hours old. AP earned after it and before the toolkit started recording isn't in it.` : '')
+            : 'No awards from the last 8 days in this export.');
+          render();
+        });
+        input.click();
+      }
 
       // ---- XP: the weekly cap rolls in a way only the server knows, so the
       // window asks it, exactly as the character sheet does (GET
@@ -5936,7 +6108,7 @@
             return row(b.bonded_to, step, t ? 'last drink ' + ago(t) + ' (' + date(t) + ')' : '');
           }) : [row('None', '', '')])));
         return [el('table', {}, el('tbody', {}, ...rows)),
-          el('div', { className: 'pbn-ts__foot', textContent: 'Income comes every 7 days. Experience is what the game itself reports. Learning and teaching are assumed to need 7 days in between.' })];
+          el('div', { className: 'pbn-ts__foot', textContent: 'Income comes every 7 days. Experience is what the game itself reports; the XP tab has the details. Learning and teaching are assumed to need 7 days in between.' })];
       }
 
       function statsTab() {
@@ -5959,12 +6131,102 @@
           el('div', { className: 'pbn-ts__foot', textContent: 'Playtime counts while the play page is open and you\'re active (see Playtime). Rolls are your own, counted by the Roll Log.' })];
       }
 
+      function xpTab() {
+        const ch = char();
+        if (!ch) return [el('div', { className: 'pbn-ts__empty', textContent: 'Open the play page with your character to see their XP.' })];
+        const bal = Number(ch.xp_ap_balance);
+        if (ch.xp_ap_balance == null || !Number.isFinite(bal)) return [el('div', { className: 'pbn-ts__empty', textContent: "The game didn't send this character's AP, so there's nothing to track." })];
+        const now = Date.now();
+        const r = apRec(apAll()[String(ch.character_id)], now);
+        const aw = r.awards.map(a => [a[0], a[1]]);
+        const room = apRoom(aw, now), u24 = apUsed(aw, now, DAY), u7 = apUsed(aw, now, WEEK);
+        const need = Math.max(1, 100 - bal);
+        const nextXp = apPlan(aw, now, need);
+        const frees = apFrees(aw, now, now + WEEK);
+        const fullAt = room >= CAP_DAY ? now : [now, ...apBreaks(aw, now, now + 2 * WEEK)].find(T => apRoom(aw, T) >= CAP_DAY);
+        const posts = n => `about ${Math.ceil(n / 15)} post${Math.ceil(n / 15) === 1 ? '' : 's'}`;
+        const at = t => `${clock(t)} (${until(t)})`;
+        if (xpStale() && !xpBusy) loadXp();
+        const rows = [];
+        rows.push(...section('Right now',
+          row('Room to earn', room ? `${room} AP` : 'none', room ? posts(room) : frees[0] ? `+${frees[0][1]} AP at ${at(frees[0][0])}` : ''),
+          row('Toward the next XP', `${bal} of 100 AP`, `${100 - bal} AP to go`),
+          row('Next XP, at the earliest', nextXp == null ? 'unknown' : nextXp <= now ? 'within reach now' : clock(nextXp),
+            nextXp == null ? '' : nextXp <= now ? posts(need) : `${until(nextXp)}, if you post whenever room opens`),
+          row('All 100 AP free again', fullAt == null ? 'unknown' : fullAt <= now ? 'now' : clock(fullAt), fullAt > now ? until(fullAt) : '')));
+        const game = xp && !xpStale() ? `the game counts ${Math.min(xp.usedAp, xp.capAp)}` : '';
+        rows.push(...section('The two limits',
+          row('Last 24 hours', `${u24} of ${CAP_DAY} AP`, u24 >= CAP_DAY ? 'full' : `${CAP_DAY - u24} left`),
+          row('Last 7 days', `${u7} of ${CAP_WEEK} AP`, [u7 >= CAP_WEEK ? 'full' : `${CAP_WEEK - u7} left`, game].filter(Boolean).join('; '))));
+        // Pieces coming back within the same minute are shown as one.
+        const soon = [];
+        for (const f of frees) {
+          if (f[0] > now + DAY) break;
+          const prev = soon[soon.length - 1];
+          if (prev && Math.floor(prev[0] / 60000) === Math.floor(f[0] / 60000)) prev[1] += f[1];
+          else soon.push([f[0], f[1]]);
+        }
+        if (soon.length) {
+          rows.push(...section('Room coming back (next 24 hours)',
+            ...soon.slice(0, 14).map(([t, n]) => row(clock(t), `+${n} AP`,
+              aw.some(a => a[0] + DAY === t) ? 'earned 24 hours before' : 'earned 7 days before')),
+            ...(soon.length > 14 ? [row('', `…and ${soon.length - 14} more`, '')] : [])));
+        }
+        // How much of the last 7 days the toolkit actually knows.
+        const notes = [];
+        const since = r.since, imp = r.imp;
+        if (imp != null && since != null && imp < since - 60000) notes.push(`Your data export ends ${clock(imp)} and recording started ${clock(since)}: AP earned in between is missing.`);
+        else if (imp == null && (since == null || since > now - WEEK)) notes.push(`Recorded since ${since ? clock(since) : 'now'}, so AP from before that is missing${since && since > now - DAY ? ' from both limits' : ' from the 7-day limit'}. Importing your data export fills it in.`);
+        if (r.awards.some(a => a[2] === 1 && a[0] > now - WEEK)) notes.push('Some AP was earned while the toolkit wasn\'t watching (another device or browser); its time is a guess.');
+        const imBtn = el('button', { type: 'button', className: 'pbn-ts__btn', textContent: 'Import data export…', title: 'Read the JSON file from the game\'s "download your data" (only award times and AP are kept, in this browser)' });
+        imBtn.addEventListener('click', importExport);
+        const howBtn = el('button', { type: 'button', className: 'pbn-ts__btn', textContent: 'How XP works' });
+        howBtn.addEventListener('click', () => { tab = 'how'; render(); });
+        return [el('table', { className: 'pbn-ts__xp' }, el('tbody', {}, ...rows)),
+          ...notes.map(n => el('div', { className: 'pbn-ts__warn', textContent: n })),
+          el('div', { className: 'pbn-ts__btns' }, imBtn, howBtn),
+          el('div', { className: 'pbn-ts__foot', textContent: 'Counted by the toolkit from the AP your character gains while the play page is open. The game only says when you are blocked, never when room comes back.' })];
+      }
+
+      function howTab() {
+        const H = t => el('h3', { textContent: t });
+        const P = t => el('p', { textContent: t });
+        const L = (...items) => el('ul', {}, ...items.map(t => el('li', { textContent: t })));
+        return [el('div', { className: 'pbn-ts__how' },
+          P('Worked out from real award logs (the game\'s own data export). The game doesn\'t publish these rules, and it may change them.'),
+          H('XP is made of AP'),
+          P('You don\'t earn XP directly. You earn AP (activity points), and every 100 AP becomes 1 XP. Whatever is left over carries on to the next one. The thin bar under XP on your character sheet is exactly this: 45% means 45 of the 100 AP.'),
+          H('What earns AP'),
+          L('A line in a scene (emote, say, pose, whisper, greet): 15 AP. At most one every 90 seconds; lines in between earn nothing but cost nothing either.',
+            'Logging in for the night: 20 AP.',
+            'OOC talk and dice rolls: nothing.'),
+          H('The two limits'),
+          L('At most 100 AP in any 24 hours. That is 1 XP a day: the login plus five or six lines.',
+            'At most 500 AP in any 7 days. That is 5 XP a week, so five full days in a row fill it.',
+            'Both count per character. When an award would go over, you get only what still fits; that is why you sometimes see 5 or 10 AP instead of 15.'),
+          H('Rolling, not resetting'),
+          P('There is no reset at midnight or on Monday. Every award counts against you for exactly 24 hours (and 7 days), and then drops out on its own. Room comes back in the same pieces and at the same times you earned it.'),
+          P('Example: you log in at 18:00 (20 AP) and post five times until 18:35. The next evening, nothing is free before 18:00. At 18:00 your login frees 20 AP, at 18:10 the first post frees 15, and so on until 18:35.'),
+          H('Why it feels unfair sometimes'),
+          L('A slow night repeats itself. If yesterday\'s 100 AP took five hours, then starting at the same time today, the room comes back over the same five hours, no matter how fast you post.',
+            'Late starts stick. Starting later than yesterday is free on the night, but the next night can\'t start earlier: your earning hours creep later and later until they run past your bedtime.',
+            'The week repeats too. After five full days the 7-day limit blocks two days, and after that room returns at the times of last week\'s first day, then its second, and so on.'),
+          H('How to reset it'),
+          L('Take a full day off from earning. 24 hours without AP empties the daily limit, and you can start whenever you like.',
+            'If you play every day: after five full days, take three days off instead of the two the week forces on you. The third day frees the week as well, at no cost: you still get 5 XP per stretch.',
+            'Earn right away when you log in. The login counts too, so logging in early and posting late spreads one night\'s AP over a long time.'),
+          H('What the game shows'),
+          P('The weekly row on the character sheet shows the 7-day count. When you can\'t earn at all, it shows "more XP in …": the moment the next piece of room comes back, which can be as small as 5 AP. It never shows the 24-hour limit. The XP tab here does, from what the toolkit has recorded.'),
+          H('Outside the limits'),
+          P('XP from staff and from hunts (3 XP for each hunter when the quarry falls) doesn\'t count toward these limits.'))];
+      }
+
       function render() {
         if (!panel) return;
         panel.querySelectorAll('.pbn-ts__tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
         const body = panel.querySelector('.pbn-ts__body');
         body.textContent = '';
-        body.append(...(tab === 'timers' ? timersTab() : statsTab()));
+        body.append(...(tab === 'timers' ? timersTab() : tab === 'xp' ? xpTab() : tab === 'how' ? howTab() : statsTab()));
         panel.querySelector('.pbn-ts__sub').textContent = c.getCharName() || '';
       }
       function close() {
@@ -5988,7 +6250,7 @@
         x.addEventListener('click', close);
         const box = el('div', { className: 'pbn-ts__box' },
           el('div', { className: 'pbn-ts__head' }, el('span', { className: 'pbn-ts__title', textContent: 'Timers & Stats' }), el('span', { className: 'pbn-ts__sub' }), x),
-          el('div', { className: 'pbn-ts__tabs' }, tabBtn('timers', 'Timers'), tabBtn('stats', 'Stats')),
+          el('div', { className: 'pbn-ts__tabs' }, tabBtn('timers', 'Timers'), tabBtn('xp', 'XP'), tabBtn('how', 'How XP works'), tabBtn('stats', 'Stats')),
           el('div', { className: 'pbn-ts__body' }));
         box.setAttribute('role', 'dialog');
         box.setAttribute('aria-modal', 'true');
@@ -6037,6 +6299,18 @@
         .pbn-ts__total td { font-weight: 600; border-top: 1px solid #5a1212; }
         .pbn-ts__empty { padding: 22px 4px; color: #9a8a7a; font-style: italic; }
         .pbn-ts__foot { margin-top: 12px; color: #9a8a7a; font-size: .9rem; font-style: italic; }
+        .pbn-ts__warn { margin-top: 10px; padding: 8px 12px; border-left: 3px solid #e0b84a; background: #e0b84a10; color: #e8ddd0; font-size: .95rem; }
+        .pbn-ts__btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+        .pbn-ts__btn {
+          padding: 6px 14px; cursor: pointer; background: #1d0f0f; color: #e8ddd0; border: 1px solid #5a1212; border-radius: 4px; font: inherit; font-size: .98rem;
+        }
+        .pbn-ts__btn:hover, .pbn-ts__btn:focus-visible { border-color: #e0b84a; color: #f3e6cf; outline: none; }
+        .pbn-ts__xp td:nth-child(2) { white-space: nowrap; }
+        .pbn-ts__how { max-width: 62ch; padding-bottom: 8px; }
+        .pbn-ts__how h3 { margin: 18px 0 6px; color: #e0b84a; font-size: 1.1rem; font-weight: 600; }
+        .pbn-ts__how p, .pbn-ts__how li { margin: 6px 0; color: #e8ddd0; }
+        .pbn-ts__how ul { margin: 4px 0; padding-left: 22px; }
+        .pbn-ts__how > p:first-child { color: #9a8a7a; font-style: italic; }
       `);
     },
   });
@@ -6922,6 +7196,8 @@
       isObj(e) && ['pool', 'diff', 'n', 'dice', 'ones', 'tens', 'sux', 'botches', 'fails'].every(f => Number.isInteger(e[f]) && e[f] >= 0) &&
       (e.labels === undefined || typeof e.labels === 'string') &&
       (e.hist === undefined || (isObj(e.hist) && Object.entries(e.hist).every(([h, n]) => /^\d{1,3}$/.test(h) && Number.isInteger(n) && n >= 0))))),
+    'pbn-ap-log': v => isObj(v) && Object.values(v).every(r => isObj(r) && (r.awards === undefined || (Array.isArray(r.awards) && r.awards.every(a =>
+      Array.isArray(a) && Number.isFinite(a[0]) && Number.isInteger(a[1]) && a[1] > 0 && a[1] <= 500 && [0, 1, 2].includes(a[2]))))),
     'pbn-dossier-looks': v => isObj(v) && Object.values(v).every(store => isObj(store) && Object.values(store).every(l =>
       isObj(l) && typeof l.html === 'string' && (l.at === undefined || Number.isFinite(l.at)))),
   };
@@ -6997,7 +7273,7 @@
     }
     if (status['roll-log'] === 'on' && rollLogApi) row.append(btn('Roll log', 'Statistics of your rolls for this character', () => rollLogApi.open()));
     if (status.reminders === 'on' && remindersApi) row.append(btn('Reminders', 'Reminders for any of your characters, in your time or game time', () => remindersApi.open()));
-    if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, login XP, learning, blood bonds; playtime per character', () => timersApi.open()));
+    if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, XP tracker, learning, blood bonds; playtime per character', () => timersApi.open()));
     section.append(divider, row);
     if (status.playtime === 'on' && playtimeApi) { section.append(el('div', { className: 'pbn-tk-playtime' })); }
     tab.append(section);

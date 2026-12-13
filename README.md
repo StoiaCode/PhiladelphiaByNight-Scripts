@@ -532,6 +532,26 @@ playtime…** is in the panel. It only counts from when you installed it.
 | Disciplines | when you last learned and taught, and when you can again (assumed 7 days) |
 | Blood bonds | each bond's step, and how long since you last drank |
 
+**XP**: an XP tracker. The game turns every 100 AP (activity points) into
+1 XP, but only allows 100 AP in any 24 hours and 500 in any 7 days, and it
+never says when room comes back. The toolkit records each AP award your
+character gets while the play page is open and shows:
+
+- how much AP you can earn right now, and how full both limits are
+- when your next XP can come at the earliest, and when all 100 AP are free again
+- when room comes back over the next 24 hours, piece by piece
+
+It only listens to what the game already sends; nothing is asked of the
+server for it. Until it has recorded a full week, the 7-day numbers are
+incomplete. To fill in the past week at once, use **Import data export…**
+with the JSON file from the game's "download your data". The file is read
+in your browser, and only award times and amounts are kept. AP earned on
+another device shows up as one lump the next time you play here, with a
+guessed time.
+
+**How XP works**: the rules in plain words. There's also a printable
+handout: [How XP works (PDF)](docs/how-xp-works.pdf).
+
 **Stats**: playtime and roll count per character, plus the total.
 
 It shows nothing the game keeps vague on purpose, and never pops up by itself.

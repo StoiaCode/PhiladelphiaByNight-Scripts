@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How XP works in Philadelphia by Night</title>
+<!-- Source of how-xp-works.pdf. Rebuild with:
+     msedge --headless --no-pdf-header-footer --print-to-pdf=docs/how-xp-works.pdf docs/how-xp-works.html -->
+<style>
+  @page { size: A4; margin: 16mm 17mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font: 11pt/1.5 Georgia, 'Times New Roman', serif; color: #1e1614; margin: 0; }
+  h1 { font-size: 25pt; margin: 0 0 2pt; color: #6e1414; letter-spacing: .5pt; font-weight: normal; }
+  .sub { color: #6f625a; font-style: italic; margin: 0 0 14pt; }
+  h2 { font-size: 14.5pt; color: #6e1414; margin: 18pt 0 5pt; border-bottom: 1px solid #c9a9a0; padding-bottom: 2pt; font-weight: normal; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 11pt 0 3pt; break-after: avoid; }
+  p { margin: 4pt 0 6pt; }
+  ul { margin: 3pt 0 7pt; padding-left: 17pt; }
+  li { margin: 2pt 0; }
+  b { color: #3a1010; }
+  .box { border: 1.5px solid #6e1414; border-radius: 4pt; padding: 8pt 13pt; background: #faf4ef; margin: 8pt 0 10pt; break-inside: avoid; }
+  .box h3 { margin-top: 2pt; color: #6e1414; }
+  .tip { border-left: 3pt solid #b8892c; background: #fbf6ea; padding: 6pt 11pt; margin: 8pt 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 5pt 0 9pt; font-size: 10.3pt; break-inside: avoid; }
+  th, td { border-bottom: 1px solid #ddd0c8; padding: 3.5pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #f1e7e2; font-weight: normal; color: #6e1414; }
+  td.n { text-align: right; white-space: nowrap; }
+  svg { display: block; margin: 6pt auto 8pt; }
+  .cap { text-align: center; font-size: 9.5pt; color: #6f625a; font-style: italic; margin-top: -3pt; }
+  .small { font-size: 9.5pt; color: #6f625a; }
+  .brk { break-before: page; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
+</style>
+</head>
+<body>
+
+<h1>How XP works</h1>
+<p class="sub">Philadelphia by Night: a plain-words guide to activity points, the daily and weekly limits, and why your XP sometimes seems stuck.</p>
+
+<div class="box">
+  <h3>The short version</h3>
+  <ul>
+    <li>You earn <b>AP</b> (activity points), not XP. Every <b>100 AP become 1 XP</b>.</li>
+    <li>A line in a scene earns <b>15 AP</b>, at most one every 90 seconds. Logging in for the night earns <b>20 AP</b>.</li>
+    <li>Each character can earn at most <b>100 AP in any 24 hours</b> and <b>500 AP in any 7 days</b>.</li>
+    <li>Those limits <b>roll</b>: nothing resets at midnight or on Monday. Each award blocks its share for exactly 24 hours (and 7 days), then frees it again, at the same time of day you earned it.</li>
+    <li>So the most anyone can earn is <b>1 XP a day</b> and <b>5 XP a week</b> per character.</li>
+  </ul>
+</div>
+
+<h2>1. XP is made of AP</h2>
+<p>The game counts small steps called activity points. When a character has gathered 100 of them, they turn into 1 XP and the count starts over. Whatever went over 100 is kept: at 95 AP, a line worth 15 gives you the XP and leaves 10 AP toward the next one.</p>
+<p>You can see this on your character sheet. The thin bar under your XP is your AP count: <b>45% means 45 of the 100 AP</b> toward your next XP. (The game's code calls it <i>xp_ap_balance</i>, "progress toward next".)</p>
+
+<h2>2. What earns AP</h2>
+<table>
+  <tr><th>What you do</th><th class="n">AP</th><th>Notes</th></tr>
+  <tr><td>A line in a scene: emote, say, pose, whisper, greet</td><td class="n">15</td><td>At most one award every 90 seconds. Lines in between earn nothing, but they don't hurt either.</td></tr>
+  <tr><td>Logging in for the night</td><td class="n">20</td><td>Shown on the sheet as "Nightly XP".</td></tr>
+  <tr><td>OOC talk (LOOC), dice rolls</td><td class="n">0</td><td></td></tr>
+  <tr><td>Staff awards, hunts</td><td class="n">XP</td><td>Given as whole XP, outside the limits below. A fallen quarry gives each hunter 3 XP.</td></tr>
+</table>
+<p>When an award would go over a limit, you only get what still fits. That is why you sometimes see 5 or 10 AP instead of 15, and a login worth nothing.</p>
+
+<h2>3. The two limits</h2>
+<div class="two">
+  <div class="tip"><b>100 AP in any 24 hours.</b><br>That is 1 XP a day: the login (20) plus five or six lines (75 + 5).</div>
+  <div class="tip"><b>500 AP in any 7 days.</b><br>That is 5 XP a week. Five full days in a row fill it, and the next two days earn nothing.</div>
+</div>
+<p>Both limits count per character. Playing a second character doesn't use up the first one's room.</p>
+
+<h2>4. What "rolling" means</h2>
+<p>There is no fixed reset time. Instead, every single award counts against you for exactly 24 hours (for the daily limit) and exactly 7 days (for the weekly one). Then it drops out on its own and its AP is free to earn again. Room comes back in the same pieces, at the same clock times, as you earned it.</p>
+
+<svg width="640" height="190" viewBox="0 0 640 190" font-family="Georgia, serif" font-size="11">
+  <text x="10" y="18" fill="#6e1414" font-size="12">Monday evening: the day's 100 AP</text>
+  <line x1="60" y1="55" x2="620" y2="55" stroke="#bbb"/>
+  <g fill="#6e1414">
+    <rect x="80" y="35" width="40" height="20"/><rect x="160" y="35" width="30" height="20"/><rect x="200" y="35" width="30" height="20"/>
+    <rect x="240" y="35" width="30" height="20"/><rect x="280" y="35" width="30" height="20"/><rect x="320" y="35" width="30" height="20"/><rect x="360" y="35" width="10" height="20"/>
+  </g>
+  <g fill="#fff" font-size="10" text-anchor="middle">
+    <text x="100" y="49">20</text><text x="175" y="49">15</text><text x="215" y="49">15</text><text x="255" y="49">15</text><text x="295" y="49">15</text><text x="335" y="49">15</text>
+  </g>
+  <g fill="#6f625a" font-size="10" text-anchor="middle">
+    <text x="100" y="70">18:00 login</text><text x="175" y="70">18:10</text><text x="215" y="70">18:15</text><text x="255" y="70">18:20</text><text x="295" y="70">18:25</text><text x="335" y="70">18:30</text><text x="365" y="70">18:35</text>
+  </g>
+  <text x="400" y="49" fill="#1e1614">= 100, full until Tuesday 18:00</text>
+  <text x="10" y="108" fill="#6e1414" font-size="12">Tuesday evening: room comes back piece by piece</text>
+  <line x1="60" y1="145" x2="620" y2="145" stroke="#bbb"/>
+  <rect x="60" y="125" width="20" height="20" fill="#e6d6cf"/>
+  <text x="62" y="178" fill="#6f625a" font-size="10">before 18:00: nothing free yet</text>
+  <g fill="#b8892c">
+    <rect x="80" y="125" width="40" height="20"/><rect x="160" y="125" width="30" height="20"/><rect x="200" y="125" width="30" height="20"/>
+    <rect x="240" y="125" width="30" height="20"/><rect x="280" y="125" width="30" height="20"/><rect x="320" y="125" width="30" height="20"/><rect x="360" y="125" width="10" height="20"/>
+  </g>
+  <g fill="#fff" font-size="10" text-anchor="middle">
+    <text x="100" y="139">+20</text><text x="175" y="139">+15</text><text x="215" y="139">+15</text><text x="255" y="139">+15</text><text x="295" y="139">+15</text><text x="335" y="139">+15</text>
+  </g>
+  <g fill="#6f625a" font-size="10" text-anchor="middle">
+    <text x="100" y="160">18:00</text><text x="175" y="160">18:10</text><text x="215" y="160">18:15</text><text x="255" y="160">18:20</text><text x="295" y="160">18:25</text><text x="335" y="160">18:30</text><text x="365" y="160">18:35</text>
+  </g>
+  <text x="400" y="139" fill="#1e1614">each piece frees 24 h after it was earned</text>
+</svg>
+<p class="cap">Monday's awards (red) free up on Tuesday (gold) at exactly the same times.</p>
+<p>The weekly limit works the same way, only with 7 days instead of 24 hours: an award from last Wednesday at 21:40 frees its share of the 500 this Wednesday at 21:40.</p>
+
+<h2>5. Why it sometimes feels unfair</h2>
+
+<h3>A slow night repeats itself</h3>
+<p>If yesterday's 100 AP took you five hours, a long scene with slow posts, then starting at the same time today, the room comes back over the same five hours. Posting faster doesn't help: the extra lines earn nothing until the next piece frees. A quick night, on the other hand, can be quick again the next day.</p>
+
+<h3>Late starts stick</h3>
+<p>Starting later than yesterday is free on the night itself, since everything from yesterday has had time to free up. But it moves your earning hours later, and the next night can't start earlier than that. If every night starts a little later, your earning hours creep later and later:</p>
+<table>
+  <tr><th style="width:9%">Night</th><th style="width:24%">Earning starts</th><th>What happens (you can play 18:00 to 23:00)</th></tr>
+  <tr><td>1</td><td>18:00</td><td>You post right away and are full by 19:00.</td></tr>
+  <tr><td>2</td><td>19:30</td><td>OOC chat first, posting later. Fine: everything is free.</td></tr>
+  <tr><td>3</td><td>19:30 at the earliest</td><td>18:00 to 19:30 is still blocked by night 2.</td></tr>
+  <tr><td>4</td><td>21:00</td><td>Another late start, now locked in at 21:00.</td></tr>
+  <tr><td>5</td><td>21:00 at the earliest</td><td>A slow scene runs the earning to 23:30, past your bedtime. You miss the rest.</td></tr>
+  <tr><td>6</td><td>21:00 at the earliest</td><td>The room comes back in night 5's slow pieces, partly after you've logged off.</td></tr>
+</table>
+<p>The XP you miss this way isn't taken away. What you lose is room: the AP you could have earned that day.</p>
+
+<h3>The week repeats, too</h3>
+<p>After five full days the weekly limit is full, and days 6 and 7 earn nothing. You would expect that to clear everything. The daily limit does empty, but the weekly one still holds days 1 to 5. So on day 8, room only comes back at day 1's times, on day 9 at day 2's, and so on. Someone who plays every day ends up repeating the same weekly pattern, including any slow first day, again and again.</p>
+
+<h3>"Almost there" but stuck</h3>
+<p>Your bar can show 95 and you can still be blocked: the last 5 AP you need may only free up hours from now, when the last piece of yesterday's evening drops out. The game won't tell you that time unless you are blocked completely.</p>
+
+<h2>6. How to keep it smooth</h2>
+<ul>
+  <li><b>Take a full day off from earning</b> now and then. 24 hours without AP empties the daily limit, and you can start whenever you like again.</li>
+  <li><b>If you play every day: after five full days, take three days off, not two.</b> The two the week forces on you don't reset the weekly pattern; the third does. It costs nothing over time: you still get 5 XP per stretch.</li>
+  <li><b>Earn right away when you log in.</b> The login award counts too. Logging in early and posting late spreads one night's AP over many hours, and the next night inherits that spread.</li>
+  <li><b>Earning less than the full 100</b> on some days helps a bit: whatever room you leave unused is free at any hour the next day.</li>
+</ul>
+
+<h2>7. What the game shows you</h2>
+<table>
+  <tr><th style="width:30%">On the character sheet</th><th>What it means</th></tr>
+  <tr><td>The bar under XP</td><td>Your AP toward the next XP, out of 100.</td></tr>
+  <tr><td>Weekly XP "3.4 / 5"</td><td>AP earned in the last 7 days, shown as XP (340 of 500 AP).</td></tr>
+  <tr><td>"more XP in …"</td><td>Only shown when you can't earn anything right now. It counts down to the moment the <i>next piece</i> of room comes back, which can be as small as 5 AP. It doesn't mean your next XP, nor that everything is free.</td></tr>
+  <tr><td>"Nightly XP available / earned"</td><td>Whether tonight's login award has been given.</td></tr>
+</table>
+<p>The game never shows the 24-hour limit, and never when your next XP can actually come.</p>
+
+<h2>8. The PbN Toolkit's XP tab</h2>
+<p>The PbN Toolkit (a userscript) can fill that gap. Its <b>Timers &amp; Stats</b> window has an <b>XP</b> tab that records every AP award your character gets while the play page is open, and from that shows:</p>
+<ul>
+  <li>how much AP you can earn right now, and how full each limit is;</li>
+  <li>when your next XP can come at the earliest, and when all 100 AP are free again;</li>
+  <li>a list of when room comes back over the next 24 hours, and why (from 24 hours or 7 days before).</li>
+</ul>
+<p>The recording only listens to what the game already sends to your browser. It needs about a week of recording before the weekly numbers are complete, or you can fill in the past week at once by importing the JSON file from the game's "download your data" export. That file is read in your browser, and only award times and amounts are kept.</p>
+
+<h2>9. How we know</h2>
+<p class="small">These rules aren't published. They were worked out from one player's data export: 1,953 logged AP awards across several characters over six months, each with its time and size. The rules above reproduce 98% of them exactly; the rest are a handful of trimmed awards a few seconds off the 24-hour edge and one missing record. The award sizes (15, 20, and the trimmed 5s and 10s), the 90-second spacing, the 100 and 500 limits and the rolling windows all come straight from that data; the game's own code confirms the progress bar and the weekly counter. The game may change any of this at any time.</p>
+
+</body>
+</html>
