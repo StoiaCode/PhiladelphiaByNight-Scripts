@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.29.3
+// @version      1.30.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.29.3';
+  const TK_VERSION = '1.30.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2099,7 +2099,7 @@
   defineModule({
     id: 'character-cards',
     name: 'Character Cards',
-    description: 'On My Characters: put the cards in your own order, pick how many fit a row, and find recast, leave and delete in one Options menu.',
+    description: 'On My Characters: put the cards in your own order, pick how many fit a row, and find recast, leave and delete in one Options menu. The roster rules move to the bottom of the page.',
     // Before first paint: column count, and the grid stays invisible until
     // arranged (a CSS-only timer reveals it after 1.5s regardless).
     early(c) {
@@ -2183,7 +2183,19 @@
         .mc-card__actions .pbn-cc-move { flex: 0 0 auto !important; padding: .75rem .85rem !important; }
         .mc-card__actions .pbn-cc-move:disabled { opacity: .3; }
         .mc-card__actions .pbn-cc-move:disabled:hover { color: #9a8e7e; background: none; }
-        #pbn-cc-stepper { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-family: Georgia, 'Times New Roman', serif; }
+        /* Right-aligned over the grid's right edge, not stuck to the page's left side. */
+        #pbn-cc-stepper {
+          display: flex; gap: 8px; align-items: center; justify-content: flex-end; max-width: 1400px; margin: 0 auto 12px;
+          font-family: Georgia, 'Times New Roman', serif;
+        }
+        /* "Applications for Sabbat, Autarkis and independent clan characters"
+           shortened; the full text is the link's tooltip. */
+        .mc-petition-link .q-btn__content > .block { display: none; }
+        .mc-petition-link .q-btn__content::after { content: 'Applications'; }
+        /* The roster rules box goes below everything else, unless the game
+           marks it urgent. */
+        .mc-page:has(> .mc-content) { display: flex; flex-direction: column; }
+        .mc-page > .mc-policy-banner:not(.mc-policy-banner--urgent) { order: 1; }
         .pbn-cc-stepper__label { color: #9a8e7e; font-size: .95rem; text-transform: uppercase; letter-spacing: .8px; margin-right: 4px; }
         .pbn-cc-stepper__btn {
           width: 2rem; height: 2rem; padding: 0; cursor: pointer; font-family: inherit; font-size: 1.1rem; line-height: 1; color: #9a8e7e;
@@ -2283,6 +2295,8 @@
         CC.setCols(state.cols);
         uiStyle.disabled = false;
         buildStepperBar(grid, state);
+        const pet = document.querySelector('.mc-petition-link');
+        if (pet && !pet.title) pet.title = pet.textContent.replace(/history_edu/, '').trim();
         // Observer callbacks run before paint, so the unarranged state is never drawn.
         function arrange(s) {
           applyOrderAndPrune(grid, s);

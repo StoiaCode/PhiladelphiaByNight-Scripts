@@ -258,6 +258,10 @@ recast and Take Leave, so they no longer take up rows of their own. The menu
 uses the site's own buttons, confirmations included. Order and row count are
 remembered; new characters join the end.
 
+In the toolkit, the page is also tidied up: the playable roster rules move to
+the bottom (unless the game marks them urgent), and the long applications link
+just reads **Applications** (the full text is its tooltip).
+
 ---
 
 ## PbN Description Presets
