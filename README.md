@@ -260,7 +260,9 @@ remembered; new characters join the end.
 
 In the toolkit, the page is also tidied up: the playable roster rules move to
 the bottom (unless the game marks them urgent), and the long applications link
-just reads **Applications** (the full text is its tooltip).
+just reads **Applications** (the full text is its tooltip). Long character
+names shrink to fit on one line, so one long name no longer makes its whole row
+of cards taller.
 
 ---
 

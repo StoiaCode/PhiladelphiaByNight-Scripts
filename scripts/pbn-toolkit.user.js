@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.30.0
+// @version      1.30.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.30.0';
+  const TK_VERSION = '1.30.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2152,6 +2152,28 @@
         cards.forEach(x => { x.style.animationName = ''; });
         grid.setAttribute(CC.READY, '');
       }
+      // Shrinks a name that doesn't fit its card on one line, down to 55% of
+      // the game's size; anything still too long ends in "…" with the full
+      // name as its tooltip.
+      function fitNames(grid) {
+        grid.querySelectorAll(':scope > .mc-card .mc-card__name').forEach(n => {
+          n.style.fontSize = n.style.letterSpacing = n.style.lineHeight = '';
+          n.removeAttribute('title');
+          if (n.scrollWidth <= n.clientWidth || !n.clientWidth) return;
+          const cs = getComputedStyle(n);
+          const fs0 = parseFloat(cs.fontSize), ls0 = parseFloat(cs.letterSpacing) || 0;
+          // The line keeps its full height, so the rest of the card lines up with its neighbours.
+          n.style.lineHeight = cs.lineHeight;
+          let k = 1;
+          for (let i = 0; i < 3 && n.scrollWidth > n.clientWidth && k > 0.55; i++) {
+            k = Math.max(0.55, k * n.clientWidth / n.scrollWidth * 0.98);
+            n.style.fontSize = (fs0 * k).toFixed(2) + 'px';
+            n.style.letterSpacing = (ls0 * k).toFixed(2) + 'px';
+          }
+          if (n.scrollWidth > n.clientWidth) n.title = n.textContent.trim();
+        });
+      }
+
       function makeBtn(label, className) {
         const b = c.el('button', { type: 'button', textContent: label, className });
         b.addEventListener('mousedown', e => e.preventDefault());
@@ -2190,12 +2212,15 @@
         }
         /* "Applications for Sabbat, Autarkis and independent clan characters"
            shortened; the full text is the link's tooltip. */
-        .mc-petition-link .q-btn__content > .block { display: none; }
+        .mc-petition-link .q-btn__content > .block { display: none !important; } /* Quasar's .block is !important */
         .mc-petition-link .q-btn__content::after { content: 'Applications'; }
         /* The roster rules box goes below everything else, unless the game
            marks it urgent. */
         .mc-page:has(> .mc-content) { display: flex; flex-direction: column; }
         .mc-page > .mc-policy-banner:not(.mc-policy-banner--urgent) { order: 1; }
+        /* One line per name; long ones are shrunk to fit (fitNames), so one
+           long name doesn't make its whole row of cards taller. */
+        .mc-grid .mc-card__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .pbn-cc-stepper__label { color: #9a8e7e; font-size: .95rem; text-transform: uppercase; letter-spacing: .8px; margin-right: 4px; }
         .pbn-cc-stepper__btn {
           width: 2rem; height: 2rem; padding: 0; cursor: pointer; font-family: inherit; font-size: 1.1rem; line-height: 1; color: #9a8e7e;
@@ -2276,6 +2301,7 @@
         const step = d => {
           CC.update(state, { cols: Math.min(CC.MAX_COLS, Math.max(CC.MIN_COLS, CC.load().cols + d)) });
           CC.setCols(state.cols); countEl.textContent = String(state.cols);
+          fitNames(grid);
         };
         minus.addEventListener('click', () => step(-1));
         plus.addEventListener('click', () => step(1));
@@ -2285,7 +2311,7 @@
       }
 
       const wired = new WeakSet();
-      let gridObserver = null, mountedGrid = null, docObserver = null;
+      let gridObserver = null, mountedGrid = null, docObserver = null, resizeObs = null;
       function mount() {
         const grid = document.querySelector('.mc-grid');
         if (!grid) return;
@@ -2302,6 +2328,7 @@
           applyOrderAndPrune(grid, s);
           grid.querySelectorAll(':scope > .mc-card').forEach(x => { if (!wired.has(x)) { wired.add(x); wireCard(grid, s, x); } wireOptions(x); });
           refreshButtons(grid);
+          fitNames(grid);
           reveal(grid);
         }
         arrange(state);
@@ -2309,6 +2336,12 @@
         // (refreshed in place), never a second copy.
         gridObserver = new MutationObserver(() => { Object.assign(state, CC.load()); arrange(state); });
         gridObserver.observe(grid, { childList: true });
+        // Re-fit when the cards change width (window size, cards per row).
+        let lastW = 0;
+        resizeObs?.disconnect();
+        resizeObs = new ResizeObserver(() => { const w = grid.clientWidth; if (w !== lastW) { lastW = w; fitNames(grid); } });
+        resizeObs.observe(grid);
+        document.fonts?.ready.then(() => { if (mountedGrid === grid) fitNames(grid); });
       }
       function syncGrid() { const g = document.querySelector('.mc-grid'); if (g && g !== mountedGrid) mount(); }
 
@@ -2319,6 +2352,7 @@
       }, () => {
         if (docObserver) { docObserver.disconnect(); docObserver = null; }
         if (gridObserver) { gridObserver.disconnect(); gridObserver = null; }
+        resizeObs?.disconnect(); resizeObs = null;
         mountedGrid = null;
         uiStyle.disabled = true;
         document.getElementById('pbn-cc-stepper')?.remove();
