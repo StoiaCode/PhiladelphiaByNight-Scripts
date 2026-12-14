@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.3
+// @version      1.32.4
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.3';
+  const TK_VERSION = '1.32.4';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5914,8 +5914,11 @@
         const r = apRec(apAll()[key], now);
         if (r.total === total && !first) return;
         const d = r.total == null ? 0 : total - r.total;
-        // Seen live: one award. On first look after a break: whatever was earned meanwhile, timed now.
-        if (d > 0 && (first ? d <= CAP_WEEK : d <= 20)) r.awards.push([now, d, first ? 1 : 0]);
+        // Seen live: one award. On first look after a break: whatever was earned
+        // meanwhile, timed now. Up to 20 AP is the login award, given the moment
+        // the character logs in (just before this first look), so that time is
+        // right; only more than that means play elsewhere, with a guessed time.
+        if (d > 0 && (first ? d <= CAP_WEEK : d <= 20)) r.awards.push([now, d, first && d > 20 ? 1 : 0]);
         r.name = String(ch.name || r.name || '').slice(0, 120);
         r.total = total; r.seen = now;
         if (r.since == null) r.since = now;
@@ -6177,7 +6180,7 @@
         const since = r.since, imp = r.imp;
         if (imp != null && since != null && imp < since - 60000) notes.push(`Your data export ends ${clock(imp)} and recording started ${clock(since)}: AP earned in between is missing.`);
         else if (imp == null && (since == null || since > now - WEEK)) notes.push(`Recorded since ${since ? clock(since) : 'now'}, so AP from before that is missing${since && since > now - DAY ? ' from both limits' : ' from the 7-day limit'}. Importing your data export fills it in.`);
-        if (r.awards.some(a => a[2] === 1 && a[0] > now - WEEK)) notes.push('Some AP was earned while the toolkit wasn\'t watching (another device or browser); its time is a guess.');
+        if (r.awards.some(a => a[2] === 1 && a[1] > 20 && a[0] > now - WEEK)) notes.push('Some AP was earned while the toolkit wasn\'t watching (another device or browser); its time is a guess.');
         const imBtn = el('button', { type: 'button', className: 'pbn-ts__btn', textContent: 'Import data export…', title: 'Read the JSON file from the game\'s "download your data" (only award times and AP are kept, in this browser)' });
         imBtn.addEventListener('click', importExport);
         const howBtn = el('button', { type: 'button', className: 'pbn-ts__btn', textContent: 'How XP works' });
