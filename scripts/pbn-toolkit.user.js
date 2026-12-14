@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.31.0
+// @version      1.32.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.31.0';
+  const TK_VERSION = '1.32.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6316,6 +6316,280 @@
   });
 
   // ==========================================================================
+  // MODULE: Year in Recap
+  // ==========================================================================
+
+  let recapApi = null;
+
+  defineModule({
+    id: 'recap',
+    name: 'Year in Recap',
+    description: 'Your year in Philadelphia in numbers: nights played, XP, words written, letters, money, crafting and more. Made from the game\'s "download your data" export.',
+    note: 'Open it with Year in recap in the toolkit\'s part of the Settings tab and choose the JSON file. It\'s read in your browser and nothing from it is kept. Only numbers are shown, never your writing or other people\'s names.',
+    actions: [{ label: 'Open year in recap…', run: () => recapApi?.open() }],
+    start(c) {
+      const el = c.el;
+      const DAY = 86400000;
+      const arr = v => (Array.isArray(v) ? v : []);
+      const str = v => (typeof v === 'string' ? v : '');
+      const int = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+      const when = r => r && Date.parse(r.created_at || r.createdAt || r.sent_at || r.started_at || r.acquired_at || r.issued_at || r.published_at || '');
+      const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+      const words = s => (str(s).match(/\S+/g) || []).length;
+      const fmt = n => Math.round(n).toLocaleString();
+      const pretty = s => str(s).split(':')[0].replace(/_/g, ' ');
+
+      // Everything worked out from the export; only counts and the player's
+      // own character names come out of here.
+      function compute(doc) {
+        const T = doc && typeof doc === 'object' && !Array.isArray(doc) ? doc.tables : null;
+        if (!T || typeof T !== 'object') throw new Error('no tables in it');
+        // A table's rows, by role ("sender", "recipient", …) or its only list.
+        const rows = (name, role) => {
+          const t = T[name];
+          if (!t || typeof t !== 'object') return [];
+          if (role) { const k = Object.keys(t).find(x => x.toLowerCase().startsWith(role)); return arr(k && t[k]).filter(r => r && typeof r === 'object'); }
+          return arr(Object.values(t).find(Array.isArray)).filter(r => r && typeof r === 'object');
+        };
+        const exported = Date.parse(doc.exported_at) || Date.now();
+        const Y = new Date(exported).getFullYear();
+        const inY = r => { const t = when(r); return Number.isFinite(t) && new Date(t).getFullYear() === Y; };
+        const S = { year: Y, since: Date.parse(doc.account?.created_at) || null };
+
+        // Nights and hours, from the XP table (it goes back to the start).
+        const xpEv = rows('character_xp_events').filter(inY);
+        const loginDays = [...new Set(xpEv.filter(e => e.source === 'login').map(e => dayKey(when(e))))]
+          .map(k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m, d).getTime(); }).sort((a, b) => a - b);
+        let streak = loginDays.length ? 1 : 0, run = 1;
+        for (let i = 1; i < loginDays.length; i++) { run = Math.round((loginDays[i] - loginDays[i - 1]) / DAY) === 1 ? run + 1 : 1; streak = Math.max(streak, run); }
+        S.nights = loginDays.length; S.streak = streak;
+        S.firstNight = loginDays[0] || null;
+        S.hours = Array(24).fill(0); S.days = Array(7).fill(0);
+        for (const e of xpEv) if (e.source === 'social') { const d = new Date(when(e)); S.hours[d.getHours()]++; S.days[d.getDay()]++; }
+        S.xpEarned = xpEv.reduce((s, e) => s + Math.max(0, int(e.xp_awarded)), 0);
+        S.xpSpent = xpEv.reduce((s, e) => s - Math.min(0, int(e.xp_awarded)), 0);
+        const spentOn = {};
+        for (const e of xpEv) if (int(e.xp_awarded) < 0 && e.subtype) spentOn[pretty(e.subtype)] = (spentOn[pretty(e.subtype)] || 0) - int(e.xp_awarded);
+        S.spentOn = Object.entries(spentOn).sort((a, b) => b[1] - a[1]);
+
+        // Characters (yours: the only names shown).
+        const chars = rows('characters');
+        const alive = ch => !(ch.deleted?.data?.[0] === 1 || ch.deleted === true || ch.deleted === 1);
+        const living = chars.filter(alive);
+        S.chars = living.length; S.newChars = living.filter(inY).length; S.deleted = chars.length - living.length;
+        S.types = {};
+        for (const ch of living) S.types[str(ch.character_type) || 'other'] = (S.types[str(ch.character_type) || 'other'] || 0) + 1;
+        S.topChars = living.map(ch => [str(ch.name), int(ch.cur_xp) + int(ch.spent_xp)]).filter(x => x[0]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+        // Words: the message log only keeps the last weeks.
+        const said = rows('message_logs', 'sender');
+        const IC = ['emote', 'say', 'pose', 'whisper', 'shout'];
+        if (said.length) {
+          const ts = said.map(when).filter(Number.isFinite);
+          S.logFrom = Math.min(...ts); S.logTo = Math.max(...ts);
+          const ic = said.filter(m => IC.includes(m.message_type));
+          S.lines = ic.length; S.words = ic.reduce((s, m) => s + words(m.content), 0);
+          S.looc = said.filter(m => m.message_type === 'looc').length;
+          const rolls = said.filter(m => m.message_type === 'roll');
+          S.rolls = rolls.length; S.botches = rolls.filter(m => /\bBOTCH\b/.test(str(m.content))).length;
+          S.longest = ic.reduce((s, m) => Math.max(s, words(m.content)), 0);
+          const per = {};
+          for (const m of ic) if (m.character_name) per[m.character_name] = (per[m.character_name] || 0) + 1;
+          S.lineChars = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        }
+
+        // Post.
+        const sent = rows('letters', 'sender').filter(inY), got = rows('letters', 'recipient').filter(inY);
+        S.lettersSent = sent.length; S.lettersGot = got.length; S.letterWords = sent.reduce((s, l) => s + words(l.body), 0);
+        S.pagesSent = rows('page_messages', 'sender').filter(inY).length; S.pagesGot = rows('page_messages', 'recipient').filter(inY).length;
+        S.zinesGot = rows('zine_deliveries').filter(inY).length; S.zinesWritten = rows('zine_issues').filter(inY).length;
+
+        // Money (transfers left out: the export doesn't say which way they went).
+        const eco = rows('economy_events').filter(inY);
+        S.income = eco.filter(e => e.type === 'income').reduce((s, e) => s + Math.abs(int(e.amount)), 0);
+        const debits = eco.filter(e => e.type === 'debit');
+        S.spent = debits.reduce((s, e) => s + Math.abs(int(e.amount)), 0);
+        const by = {};
+        for (const e of debits) by[pretty(e.reason)] = (by[pretty(e.reason)] || 0) + Math.abs(int(e.amount));
+        S.spentBy = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+        // Hands and streets.
+        const proj = rows('crafting_projects').filter(inY);
+        S.crafted = proj.filter(p => p.status === 'complete').length; S.craftFailed = proj.filter(p => p.status === 'failed').length;
+        S.recipes = rows('character_recipes').length;
+        const scav = rows('scavenge_attempts').filter(inY);
+        S.scav = scav.length; S.scavOk = scav.filter(s => s.outcome === 'success').length; S.scavBotch = scav.filter(s => s.outcome === 'botch').length;
+        const inf = rows('influence_actions').filter(inY);
+        S.influence = inf.length; S.influenceBest = inf.reduce((s, a) => Math.max(s, int(a.successes)), 0);
+        S.exits = rows('discovered_exits').filter(inY).length;
+        S.havens = rows('havens').length; S.vehicles = rows('vehicles').length; S.retainers = rows('retainers').length;
+        S.notes = rows('player_notes').filter(inY).length; S.bugs = rows('bug_reports').filter(inY).length;
+        S.boonsOwed = rows('boons', 'debtor').length; S.boonsHeld = rows('boons', 'creditor').length;
+        return S;
+      }
+
+      // ---- Drawing
+      const card = (title, big, label, ...lines) => el('section', { className: 'pbn-rc__card' },
+        el('h3', { textContent: title }),
+        big != null ? el('div', { className: 'pbn-rc__big', textContent: big }) : null,
+        label ? el('div', { className: 'pbn-rc__label', textContent: label }) : null,
+        ...lines.filter(Boolean).map(l => (typeof l === 'string' ? el('div', { className: 'pbn-rc__line', textContent: l }) : l)));
+      const date = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'long' });
+      const plural = (n, one, many = one + 's') => `${fmt(n)} ${n === 1 ? one : many}`;
+      function bars(values, labels, mark) {
+        const max = Math.max(1, ...values);
+        return el('div', { className: 'pbn-rc__bars' }, ...values.map((v, i) => {
+          const b = el('div', { className: 'pbn-rc__bar' + (i === mark ? ' pbn-rc__bar--top' : ''), title: `${labels[i]}: ${v}` },
+            el('div', { className: 'pbn-rc__fill' }), el('span', { textContent: labels[i] }));
+          b.firstChild.style.height = `${Math.round((v / max) * 100)}%`;
+          return b;
+        }));
+      }
+
+      function draw(S) {
+        const out = [];
+        const hr = h => `${String(h).padStart(2, '0')}:00`;
+        const topHour = S.hours.indexOf(Math.max(...S.hours));
+        const dayNames = [...Array(7)].map((_, i) => new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'short' }));
+        const dayLong = i => new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'long' });
+        const topDay = S.days.indexOf(Math.max(...S.days));
+        out.push(card('Nights', fmt(S.nights), `night${S.nights === 1 ? '' : 's'} you rose in ${S.year}`,
+          S.streak > 1 ? `Longest run: ${S.streak} nights in a row` : '',
+          S.firstNight ? `First night: ${date(S.firstNight)}` : ''));
+        if (S.hours.some(Boolean)) {
+          const hourCard = card('Your hours', hr(topHour), 'the hour you played most', `Busiest night of the week: ${dayLong(topDay)}`);
+          hourCard.append(bars(S.hours, S.hours.map((_, h) => (h % 6 ? '' : String(h))), topHour), bars(S.days, dayNames, topDay));
+          hourCard.classList.add('pbn-rc__card--wide');
+          out.push(hourCard);
+        }
+        out.push(card('Experience', fmt(S.xpEarned), `XP earned in ${S.year}`,
+          S.xpSpent ? `${fmt(S.xpSpent)} spent` + (S.spentOn.length ? `: most on ${S.spentOn.slice(0, 3).map(([k, v]) => `${k} (${v})`).join(', ')}` : '') : '',
+          S.nights ? `That's about ${(S.xpEarned / Math.max(1, S.nights)).toFixed(2)} XP per night` : ''));
+        out.push(card('Characters', fmt(S.chars), `character${S.chars === 1 ? '' : 's'} in the city`,
+          Object.entries(S.types).map(([k, v]) => `${v} ${k}${v === 1 ? '' : 's'}`).join(', '),
+          S.newChars ? `${S.newChars} new this year` + (S.deleted ? `, ${S.deleted} let go` : '') : '',
+          S.topChars.length ? `Most experienced: ${S.topChars.map(([n, x]) => `${n} (${x} XP)`).join(', ')}` : ''));
+        if (S.lines != null) {
+          out.push(card('Words', fmt(S.words), `words in scenes, ${date(S.logFrom)} to ${date(S.logTo)}`,
+            `${plural(S.lines, 'line')}, ${fmt(S.lines ? S.words / S.lines : 0)} words each on average`,
+            S.longest ? `Longest single line: ${plural(S.longest, 'word')}` : '',
+            S.looc ? `${plural(S.looc, 'LOOC line')} on the side` : '',
+            S.lineChars.length > 1 ? `Most lines: ${S.lineChars.map(([n, v]) => `${n} (${fmt(v)})`).join(', ')}` : '',
+            el('div', { className: 'pbn-rc__fine', textContent: 'The game only keeps the last couple of months of chat.' })));
+          if (S.rolls) out.push(card('Dice', fmt(S.rolls), `rolls in the same weeks`, S.botches ? `${plural(S.botches, 'botch', 'botches')} (${((S.botches / S.rolls) * 100).toFixed(1)}%)` : 'Not a single botch'));
+        }
+        out.push(card('Post', fmt(S.lettersSent), `letter${S.lettersSent === 1 ? '' : 's'} sent`,
+          S.letterWords ? `${fmt(S.letterWords)} words of ink` : '',
+          `${plural(S.lettersGot, 'letter')} received`,
+          S.pagesSent || S.pagesGot ? `Pager: ${fmt(S.pagesSent)} sent, ${fmt(S.pagesGot)} received` : '',
+          S.zinesGot || S.zinesWritten ? `Zines: ${fmt(S.zinesGot)} delivered to you` + (S.zinesWritten ? `, ${fmt(S.zinesWritten)} written` : '') : ''));
+        if (S.income || S.spent) out.push(card('Money', `$${fmt(S.income)}`, 'came in',
+          `$${fmt(S.spent)} went out` + (S.spentBy.length ? `, most on ${S.spentBy.map(([k, v]) => `${k} ($${fmt(v)})`).join(', ')}` : '')));
+        const hands = [
+          S.craftFailed ? `${fmt(S.craftFailed)} ruined along the way` : '',
+          S.recipes ? `${plural(S.recipes, 'recipe')} known` : '',
+          S.scav ? `${plural(S.scav, 'scavenge')}, ${fmt(S.scavOk)} found something` + (S.scavBotch ? `, ${plural(S.scavBotch, 'botch', 'botches')}` : '') : '',
+        ].filter(Boolean);
+        if (hands.length || S.crafted) out.push(S.crafted ? card('Hands', fmt(S.crafted), `thing${S.crafted === 1 ? '' : 's'} crafted`, ...hands) : card('Hands', null, '', ...hands));
+        const city = [
+                    S.influence ? `${plural(S.influence, 'influence action')}` + (S.influenceBest ? `, best roll ${plural(S.influenceBest, 'success', 'successes')}` : '') : '',
+          S.havens ? plural(S.havens, 'haven') : '', S.vehicles ? plural(S.vehicles, 'vehicle') : '', S.retainers ? plural(S.retainers, 'retainer') : '',
+          S.boonsHeld || S.boonsOwed ? `Boons: ${fmt(S.boonsHeld)} held, ${fmt(S.boonsOwed)} owed` : '',
+          S.notes ? `${plural(S.notes, 'journal note')} written` : '',
+          S.bugs ? `${plural(S.bugs, 'bug')} reported, thank you` : '',
+        ].filter(Boolean);
+        if (city.length || S.exits) out.push(S.exits ? card('The city', fmt(S.exits), `way${S.exits === 1 ? '' : 's'} discovered`, ...city) : card('The city', null, '', ...city));
+        return out;
+      }
+
+      let panel = null;
+      const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+      function close() {
+        if (!panel) return;
+        document.removeEventListener('keydown', onKey, true);
+        panel.remove();
+        panel = null;
+      }
+      function pick() {
+        const input = el('input', { type: 'file', accept: '.json,application/json' });
+        input.addEventListener('change', async () => {
+          const file = input.files?.[0];
+          if (!file || !panel) return;
+          const body = panel.querySelector('.pbn-rc__body');
+          body.textContent = '';
+          body.append(el('div', { className: 'pbn-rc__intro', textContent: 'Reading…' }));
+          let S;
+          try { S = compute(JSON.parse(await file.text())); } catch (e) {
+            body.textContent = '';
+            body.append(el('div', { className: 'pbn-rc__intro', textContent: `That file couldn't be read as a PbN data export (${e.message}).` }), pickBtn());
+            return;
+          }
+          panel.querySelector('.pbn-rc__year').textContent = String(S.year);
+          body.textContent = '';
+          body.append(el('div', { className: 'pbn-rc__grid' }, ...draw(S)));
+        });
+        input.click();
+      }
+      const pickBtn = () => { const b = el('button', { type: 'button', className: 'pbn-rc__btn', textContent: 'Choose your data export…' }); b.addEventListener('click', pick); return b; };
+      function open() {
+        if (panel) return;
+        const x = el('button', { type: 'button', className: 'pbn-rc__x', textContent: '×', title: 'Close (Esc)' });
+        x.addEventListener('click', close);
+        const box = el('div', { className: 'pbn-rc__box' },
+          el('div', { className: 'pbn-rc__head' },
+            el('div', {}, el('div', { className: 'pbn-rc__kicker', textContent: 'Philadelphia by Night' }),
+              el('div', { className: 'pbn-rc__title' }, 'Your year in the city ', el('span', { className: 'pbn-rc__year' }))), x),
+          el('div', { className: 'pbn-rc__body' },
+            el('div', { className: 'pbn-rc__intro', textContent: 'Choose the JSON file from the game\'s "download your data". It\'s read here in your browser; nothing from it is kept or sent anywhere. Only numbers are shown: none of your writing, and no one else\'s names.' }),
+            pickBtn()));
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-label', 'Year in recap');
+        panel = el('div', { id: 'pbn-rc-panel' }, box);
+        panel.addEventListener('mousedown', e => { if (e.target === panel) close(); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(panel);
+      }
+      recapApi = { open };
+
+      c.addStyle(`
+        #pbn-rc-panel {
+          position: fixed; inset: 0; z-index: 2147483400; display: flex; align-items: center; justify-content: center;
+          background: rgba(0,0,0,.72); font: 17px/1.45 system-ui, 'Segoe UI', sans-serif; color: #e8ddd0;
+        }
+        .pbn-rc__box {
+          width: min(1080px, 96vw); max-height: 92vh; display: flex; flex-direction: column; box-sizing: border-box;
+          background: radial-gradient(ellipse at top, #2a0d0d, #0e0707 70%); border: 1px solid #5a1212; border-radius: 8px; box-shadow: 0 10px 50px #000c;
+        }
+        .pbn-rc__head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 26px 10px; }
+        .pbn-rc__kicker { color: #9a8a7a; letter-spacing: .14em; text-transform: uppercase; font-size: .85rem; }
+        .pbn-rc__title { font-family: TMUnicorn, Georgia, serif; font-size: 2.2rem; color: #f3e6cf; line-height: 1.15; }
+        .pbn-rc__year { color: #e0b84a; }
+        .pbn-rc__x { margin-left: auto; background: none; border: 0; color: #9a8a7a; font-size: 1.7rem; cursor: pointer; }
+        .pbn-rc__x:hover { color: #e8ddd0; }
+        .pbn-rc__body { overflow: auto; padding: 8px 26px 26px; }
+        .pbn-rc__intro { max-width: 60ch; margin: 10px 0 18px; color: #c4b49a; font-size: 1.05rem; }
+        .pbn-rc__btn { padding: 10px 22px; cursor: pointer; background: #5a1212; color: #f3e6cf; border: 1px solid #9e2b2b; border-radius: 5px; font: inherit; font-size: 1.05rem; }
+        .pbn-rc__btn:hover, .pbn-rc__btn:focus-visible { background: #7a1a1a; outline: none; }
+        .pbn-rc__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+        .pbn-rc__card { background: #160b0bd9; border: 1px solid #5a121299; border-radius: 6px; padding: 16px 18px; }
+        .pbn-rc__card--wide { grid-column: span 2; }
+        @media (max-width: 700px) { .pbn-rc__card--wide { grid-column: auto; } }
+        .pbn-rc__card h3 { margin: 0 0 6px; color: #e0b84a; font-size: .85rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+        .pbn-rc__big { font-family: TMUnicorn, Georgia, serif; font-size: 2.9rem; line-height: 1.05; color: #f3e6cf; }
+        .pbn-rc__label { color: #c4b49a; margin-bottom: 8px; }
+        .pbn-rc__line { color: #e8ddd0; margin: 3px 0; font-size: .98rem; }
+        .pbn-rc__fine { color: #9a8a7a; font-size: .85rem; font-style: italic; margin-top: 8px; }
+        .pbn-rc__bars { display: flex; align-items: flex-end; gap: 3px; height: 92px; margin-top: 14px; }
+        .pbn-rc__bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+        .pbn-rc__fill { width: 100%; min-height: 2px; background: #7a1a1a; border-radius: 2px 2px 0 0; }
+        .pbn-rc__bar--top .pbn-rc__fill { background: #e0b84a; }
+        .pbn-rc__bar span { height: 18px; font-size: .75rem; color: #9a8a7a; }
+      `);
+    },
+  });
+
+  // ==========================================================================
   // MODULE: Roll Log
   // ==========================================================================
 
@@ -7274,6 +7548,7 @@
     if (status['roll-log'] === 'on' && rollLogApi) row.append(btn('Roll log', 'Statistics of your rolls for this character', () => rollLogApi.open()));
     if (status.reminders === 'on' && remindersApi) row.append(btn('Reminders', 'Reminders for any of your characters, in your time or game time', () => remindersApi.open()));
     if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, XP tracker, learning, blood bonds; playtime per character', () => timersApi.open()));
+    if (status.recap === 'on' && recapApi) row.append(btn('Year in recap', 'Your year in the city in numbers, from the game\'s data export', () => recapApi.open()));
     section.append(divider, row);
     if (status.playtime === 'on' && playtimeApi) { section.append(el('div', { className: 'pbn-tk-playtime' })); }
     tab.append(section);

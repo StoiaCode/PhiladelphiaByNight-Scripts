@@ -37,6 +37,7 @@ account or server.
 - [Retainer Line (toolkit only)](#retainer-line-toolkit-only)
 - [Playtime (toolkit only)](#playtime-toolkit-only)
 - [Timers & Stats (toolkit only)](#timers--stats-toolkit-only)
+- [Year in Recap (toolkit only)](#year-in-recap-toolkit-only)
 - [Roll Log (toolkit only)](#roll-log-toolkit-only)
 - [Reminders (toolkit only)](#reminders-toolkit-only)
 - [24-Hour Clock & Celsius (toolkit only, off by default)](#24-hour-clock--celsius-toolkit-only-off-by-default)
@@ -555,6 +556,25 @@ handout: [How XP works (PDF)](docs/how-xp-works.pdf).
 **Stats**: playtime and roll count per character, plus the total.
 
 It shows nothing the game keeps vague on purpose, and never pops up by itself.
+
+---
+
+## Year in Recap (toolkit only)
+
+Your year in the city in numbers, made from the game's "download your data"
+export. Open **Year in recap** in the toolkit's part of the **Settings** tab
+and choose the JSON file. You get cards for:
+
+- nights you rose, your longest run of nights in a row, and your first night
+- the hours and weekdays you played most, as small charts
+- XP earned and spent (and on what), your characters and the most experienced ones
+- words, lines and rolls in scenes (the game only keeps the last couple of months of chat)
+- letters, pager messages and zines; money in and out
+- crafting, recipes, scavenging, influence, ways discovered, havens, boons, journal notes
+
+The file is read in your browser and nothing from it is kept. Only numbers
+are shown, plus your own characters' names: none of your writing, and no
+one else's names, so it's safe to screenshot.
 
 ---
 
