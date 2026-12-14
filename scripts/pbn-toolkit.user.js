@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.2
+// @version      1.32.3
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.2';
+  const TK_VERSION = '1.32.3';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6303,7 +6303,11 @@
         .pbn-ts__foot { margin-top: 12px; color: #9a8a7a; font-size: .9rem; font-style: italic; }
         .pbn-ts__warn { margin-top: 10px; padding: 8px 12px; border-left: 3px solid #e0b84a; background: #e0b84a10; color: #e8ddd0; font-size: .95rem; }
         .pbn-ts__get { margin-top: 8px; color: #9a8a7a; font-size: .95rem; }
-        .pbn-ts__get a, .pbn-rc__get a { color: #e0b84a; }
+        .pbn-ts__get a, .pbn-rc__get a {
+          color: #e0b84a !important; text-decoration: underline !important; text-underline-offset: 3px; font-weight: 600; cursor: pointer;
+        }
+        .pbn-ts__get a::after, .pbn-rc__get a::after { content: ' ↗'; text-decoration: none; display: inline-block; }
+        .pbn-ts__get a:hover, .pbn-rc__get a:hover, .pbn-ts__get a:focus-visible, .pbn-rc__get a:focus-visible { color: #f3e6cf !important; }
         .pbn-ts__btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
         .pbn-ts__btn {
           padding: 6px 14px; cursor: pointer; background: #1d0f0f; color: #e8ddd0; border: 1px solid #5a1212; border-radius: 4px; font: inherit; font-size: .98rem;
@@ -6484,7 +6488,7 @@
             S.looc ? `${plural(S.looc, 'LOOC line')} on the side` : '',
             S.lineChars.length > 1 ? `Most lines: ${S.lineChars.map(([n, v]) => `${n} (${fmt(v)})`).join(', ')}` : '',
             el('div', { className: 'pbn-rc__fine', textContent: 'The game only keeps the last couple of months of chat.' })));
-          if (S.rolls) out.push(card('Dice', fmt(S.rolls), `rolls in the same weeks`, S.botches ? `${plural(S.botches, 'botch', 'botches')} (${((S.botches / S.rolls) * 100).toFixed(1)}%)` : 'Not a single botch'));
+          if (S.rolls) out.push(card('Dice', fmt(S.rolls), `rolls, ${date(S.logFrom)} to ${date(S.logTo)}`, S.botches ? `${plural(S.botches, 'botch', 'botches')} (${((S.botches / S.rolls) * 100).toFixed(1)}%)` : 'Not a single botch'));
         }
         out.push(card('Post', fmt(S.lettersSent), `letter${S.lettersSent === 1 ? '' : 's'} sent`,
           S.letterWords ? `${fmt(S.letterWords)} words of ink` : '',
