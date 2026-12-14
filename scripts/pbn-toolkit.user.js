@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.0
+// @version      1.32.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.0';
+  const TK_VERSION = '1.32.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6324,8 +6324,8 @@
   defineModule({
     id: 'recap',
     name: 'Year in Recap',
-    description: 'Your year in Philadelphia in numbers: nights played, XP, words written, letters, money, crafting and more. Made from the game\'s "download your data" export.',
-    note: 'Open it with Year in recap in the toolkit\'s part of the Settings tab and choose the JSON file. It\'s read in your browser and nothing from it is kept. Only numbers are shown, never your writing or other people\'s names.',
+    description: 'A year-end review in December and January: your year in Philadelphia in numbers, from nights played and XP to words written, letters, money and crafting. Made from the game\'s "download your data" export.',
+    note: 'In December and January, open it with Year in recap in the toolkit\'s part of the Settings tab and choose the JSON file. December shows the year so far; January shows the year just ended, up to 31 December. It\'s read in your browser and nothing from it is kept. Only numbers are shown, never your writing or other people\'s names.',
     actions: [{ label: 'Open year in recap…', run: () => recapApi?.open() }],
     start(c) {
       const el = c.el;
@@ -6338,6 +6338,9 @@
       const words = s => (str(s).match(/\S+/g) || []).length;
       const fmt = n => Math.round(n).toLocaleString();
       const pretty = s => str(s).split(':')[0].replace(/_/g, ' ');
+      // A year-end review: in December the year so far, in January the year
+      // just ended (to 31 December). No recap the rest of the year.
+      const recapYear = (d = new Date()) => (d.getMonth() === 11 ? d.getFullYear() : d.getMonth() === 0 ? d.getFullYear() - 1 : null);
 
       // Everything worked out from the export; only counts and the player's
       // own character names come out of here.
@@ -6352,9 +6355,10 @@
           return arr(Object.values(t).find(Array.isArray)).filter(r => r && typeof r === 'object');
         };
         const exported = Date.parse(doc.exported_at) || Date.now();
-        const Y = new Date(exported).getFullYear();
+        const Y = recapYear() ?? new Date(exported).getFullYear();
+        if (exported < new Date(Y, 0, 1).getTime()) throw new Error(`it was made ${new Date(exported).toLocaleDateString()}, before ${Y} began; download a fresh one`);
         const inY = r => { const t = when(r); return Number.isFinite(t) && new Date(t).getFullYear() === Y; };
-        const S = { year: Y, since: Date.parse(doc.account?.created_at) || null };
+        const S = { year: Y, since: Date.parse(doc.account?.created_at) || null, upTo: exported < new Date(Y + 1, 0, 1).getTime() ? exported : null };
 
         // Nights and hours, from the XP table (it goes back to the start).
         const xpEv = rows('character_xp_events').filter(inY);
@@ -6382,7 +6386,7 @@
         S.topChars = living.map(ch => [str(ch.name), int(ch.cur_xp) + int(ch.spent_xp)]).filter(x => x[0]).sort((a, b) => b[1] - a[1]).slice(0, 3);
 
         // Words: the message log only keeps the last weeks.
-        const said = rows('message_logs', 'sender');
+        const said = rows('message_logs', 'sender').filter(inY);
         const IC = ['emote', 'say', 'pose', 'whisper', 'shout'];
         if (said.length) {
           const ts = said.map(when).filter(Number.isFinite);
@@ -6468,7 +6472,7 @@
         out.push(card('Characters', fmt(S.chars), `character${S.chars === 1 ? '' : 's'} in the city`,
           Object.entries(S.types).map(([k, v]) => `${v} ${k}${v === 1 ? '' : 's'}`).join(', '),
           S.newChars ? `${S.newChars} new this year` + (S.deleted ? `, ${S.deleted} let go` : '') : '',
-          S.topChars.length ? `Most experienced: ${S.topChars.map(([n, x]) => `${n} (${x} XP)`).join(', ')}` : ''));
+          S.topChars.length ? `Most experienced now: ${S.topChars.map(([n, x]) => `${n} (${x} XP)`).join(', ')}` : ''));
         if (S.lines != null) {
           out.push(card('Words', fmt(S.words), `words in scenes, ${date(S.logFrom)} to ${date(S.logTo)}`,
             `${plural(S.lines, 'line')}, ${fmt(S.lines ? S.words / S.lines : 0)} words each on average`,
@@ -6487,14 +6491,14 @@
           `$${fmt(S.spent)} went out` + (S.spentBy.length ? `, most on ${S.spentBy.map(([k, v]) => `${k} ($${fmt(v)})`).join(', ')}` : '')));
         const hands = [
           S.craftFailed ? `${fmt(S.craftFailed)} ruined along the way` : '',
-          S.recipes ? `${plural(S.recipes, 'recipe')} known` : '',
+          S.recipes ? `${plural(S.recipes, 'recipe')} known now` : '',
           S.scav ? `${plural(S.scav, 'scavenge')}, ${fmt(S.scavOk)} found something` + (S.scavBotch ? `, ${plural(S.scavBotch, 'botch', 'botches')}` : '') : '',
         ].filter(Boolean);
         if (hands.length || S.crafted) out.push(S.crafted ? card('Hands', fmt(S.crafted), `thing${S.crafted === 1 ? '' : 's'} crafted`, ...hands) : card('Hands', null, '', ...hands));
         const city = [
                     S.influence ? `${plural(S.influence, 'influence action')}` + (S.influenceBest ? `, best roll ${plural(S.influenceBest, 'success', 'successes')}` : '') : '',
-          S.havens ? plural(S.havens, 'haven') : '', S.vehicles ? plural(S.vehicles, 'vehicle') : '', S.retainers ? plural(S.retainers, 'retainer') : '',
-          S.boonsHeld || S.boonsOwed ? `Boons: ${fmt(S.boonsHeld)} held, ${fmt(S.boonsOwed)} owed` : '',
+          [S.havens ? plural(S.havens, 'haven') : '', S.vehicles ? plural(S.vehicles, 'vehicle') : '', S.retainers ? plural(S.retainers, 'retainer') : ''].filter(Boolean).join(', ') + (S.havens || S.vehicles || S.retainers ? ' now' : ''),
+          S.boonsHeld || S.boonsOwed ? `Boons now: ${fmt(S.boonsHeld)} held, ${fmt(S.boonsOwed)} owed` : '',
           S.notes ? `${plural(S.notes, 'journal note')} written` : '',
           S.bugs ? `${plural(S.bugs, 'bug')} reported, thank you` : '',
         ].filter(Boolean);
@@ -6526,6 +6530,7 @@
           }
           panel.querySelector('.pbn-rc__year').textContent = String(S.year);
           body.textContent = '';
+          if (S.upTo) body.append(el('div', { className: 'pbn-rc__upto', textContent: `Up to ${date(S.upTo)}, when your export was made.` }));
           body.append(el('div', { className: 'pbn-rc__grid' }, ...draw(S)));
         });
         input.click();
@@ -6538,10 +6543,12 @@
         const box = el('div', { className: 'pbn-rc__box' },
           el('div', { className: 'pbn-rc__head' },
             el('div', {}, el('div', { className: 'pbn-rc__kicker', textContent: 'Philadelphia by Night' }),
-              el('div', { className: 'pbn-rc__title' }, 'Your year in the city ', el('span', { className: 'pbn-rc__year' }))), x),
+              el('div', { className: 'pbn-rc__title' }, 'Your year in the city ', el('span', { className: 'pbn-rc__year', textContent: String(recapYear() ?? '') }))), x),
           el('div', { className: 'pbn-rc__body' },
-            el('div', { className: 'pbn-rc__intro', textContent: 'Choose the JSON file from the game\'s "download your data". It\'s read here in your browser; nothing from it is kept or sent anywhere. Only numbers are shown: none of your writing, and no one else\'s names.' }),
-            pickBtn()));
+            ...(recapYear() == null
+              ? [el('div', { className: 'pbn-rc__intro', textContent: 'The year in recap is a year-end review: it opens in December and January.' })]
+              : [el('div', { className: 'pbn-rc__intro', textContent: `Your ${recapYear()}${new Date().getMonth() === 11 ? ' so far' : ''}. Choose the JSON file from the game's "download your data". It's read here in your browser; nothing from it is kept or sent anywhere. Only numbers are shown: none of your writing, and no one else's names.` }),
+                pickBtn()])));
         box.setAttribute('role', 'dialog');
         box.setAttribute('aria-modal', 'true');
         box.setAttribute('aria-label', 'Year in recap');
@@ -6550,7 +6557,7 @@
         document.addEventListener('keydown', onKey, true);
         document.body.append(panel);
       }
-      recapApi = { open };
+      recapApi = { open, available: () => recapYear() != null };
 
       c.addStyle(`
         #pbn-rc-panel {
@@ -6568,6 +6575,7 @@
         .pbn-rc__x { margin-left: auto; background: none; border: 0; color: #9a8a7a; font-size: 1.7rem; cursor: pointer; }
         .pbn-rc__x:hover { color: #e8ddd0; }
         .pbn-rc__body { overflow: auto; padding: 8px 26px 26px; }
+        .pbn-rc__upto { margin: 0 0 12px; color: #9a8a7a; font-style: italic; }
         .pbn-rc__intro { max-width: 60ch; margin: 10px 0 18px; color: #c4b49a; font-size: 1.05rem; }
         .pbn-rc__btn { padding: 10px 22px; cursor: pointer; background: #5a1212; color: #f3e6cf; border: 1px solid #9e2b2b; border-radius: 5px; font: inherit; font-size: 1.05rem; }
         .pbn-rc__btn:hover, .pbn-rc__btn:focus-visible { background: #7a1a1a; outline: none; }
@@ -7548,7 +7556,7 @@
     if (status['roll-log'] === 'on' && rollLogApi) row.append(btn('Roll log', 'Statistics of your rolls for this character', () => rollLogApi.open()));
     if (status.reminders === 'on' && remindersApi) row.append(btn('Reminders', 'Reminders for any of your characters, in your time or game time', () => remindersApi.open()));
     if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, XP tracker, learning, blood bonds; playtime per character', () => timersApi.open()));
-    if (status.recap === 'on' && recapApi) row.append(btn('Year in recap', 'Your year in the city in numbers, from the game\'s data export', () => recapApi.open()));
+    if (status.recap === 'on' && recapApi?.available()) row.append(btn('Year in recap', 'Your year in the city in numbers, from the game\'s data export', () => recapApi.open()));
     section.append(divider, row);
     if (status.playtime === 'on' && playtimeApi) { section.append(el('div', { className: 'pbn-tk-playtime' })); }
     tab.append(section);

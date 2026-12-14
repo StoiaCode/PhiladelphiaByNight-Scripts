@@ -561,9 +561,13 @@ It shows nothing the game keeps vague on purpose, and never pops up by itself.
 
 ## Year in Recap (toolkit only)
 
-Your year in the city in numbers, made from the game's "download your data"
-export. Open **Year in recap** in the toolkit's part of the **Settings** tab
-and choose the JSON file. You get cards for:
+A year-end review: your year in the city in numbers, made from the game's
+"download your data" export. It's only there in December and January: open
+**Year in recap** in the toolkit's part of the **Settings** tab and choose
+the JSON file. In December it shows the year so far, in January the year
+just ended, up to 31 December (anything newer in the file is left out).
+Things that only exist as they are now, like recipes known, havens and the
+most experienced characters, are marked "now". You get cards for:
 
 - nights you rose, your longest run of nights in a row, and your first night
 - the hours and weekdays you played most, as small charts
