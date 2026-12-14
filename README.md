@@ -545,7 +545,8 @@ character gets while the play page is open and shows:
 It only listens to what the game already sends; nothing is asked of the
 server for it. Until it has recorded a full week, the 7-day numbers are
 incomplete. To fill in the past week at once, use **Import data export…**
-with the JSON file from the game's "download your data". The file is read
+with the JSON file from the game's "download your data" on your
+[account page](https://philadelphiabynight.net/account). The file is read
 in your browser, and only award times and amounts are kept. AP earned on
 another device shows up as one lump the next time you play here, with a
 guessed time.
@@ -562,7 +563,8 @@ It shows nothing the game keeps vague on purpose, and never pops up by itself.
 ## Year in Recap (toolkit only)
 
 A year-end review: your year in the city in numbers, made from the game's
-"download your data" export. It's only there in December and January: open
+"download your data" export, which you get on your
+[account page](https://philadelphiabynight.net/account). It's only there in December and January: open
 **Year in recap** in the toolkit's part of the **Settings** tab and choose
 the JSON file. In December it shows the year so far, in January the year
 just ended, up to 31 December (anything newer in the file is left out).

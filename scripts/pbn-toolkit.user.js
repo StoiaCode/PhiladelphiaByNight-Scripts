@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.1
+// @version      1.32.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.1';
+  const TK_VERSION = '1.32.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6185,6 +6185,8 @@
         return [el('table', { className: 'pbn-ts__xp' }, el('tbody', {}, ...rows)),
           ...notes.map(n => el('div', { className: 'pbn-ts__warn', textContent: n })),
           el('div', { className: 'pbn-ts__btns' }, imBtn, howBtn),
+          el('div', { className: 'pbn-ts__get' }, 'Get your data export on your ',
+            el('a', { href: 'https://philadelphiabynight.net/account', target: '_blank', rel: 'noopener', textContent: 'account page' }), '.'),
           el('div', { className: 'pbn-ts__foot', textContent: 'Counted by the toolkit from the AP your character gains while the play page is open. The game only says when you are blocked, never when room comes back.' })];
       }
 
@@ -6300,6 +6302,8 @@
         .pbn-ts__empty { padding: 22px 4px; color: #9a8a7a; font-style: italic; }
         .pbn-ts__foot { margin-top: 12px; color: #9a8a7a; font-size: .9rem; font-style: italic; }
         .pbn-ts__warn { margin-top: 10px; padding: 8px 12px; border-left: 3px solid #e0b84a; background: #e0b84a10; color: #e8ddd0; font-size: .95rem; }
+        .pbn-ts__get { margin-top: 8px; color: #9a8a7a; font-size: .95rem; }
+        .pbn-ts__get a, .pbn-rc__get a { color: #e0b84a; }
         .pbn-ts__btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
         .pbn-ts__btn {
           padding: 6px 14px; cursor: pointer; background: #1d0f0f; color: #e8ddd0; border: 1px solid #5a1212; border-radius: 4px; font: inherit; font-size: .98rem;
@@ -6547,8 +6551,10 @@
           el('div', { className: 'pbn-rc__body' },
             ...(recapYear() == null
               ? [el('div', { className: 'pbn-rc__intro', textContent: 'The year in recap is a year-end review: it opens in December and January.' })]
-              : [el('div', { className: 'pbn-rc__intro', textContent: `Your ${recapYear()}${new Date().getMonth() === 11 ? ' so far' : ''}. Choose the JSON file from the game's "download your data". It's read here in your browser; nothing from it is kept or sent anywhere. Only numbers are shown: none of your writing, and no one else's names.` }),
-                pickBtn()])));
+              : [el('div', { className: 'pbn-rc__intro', textContent: `Your ${recapYear()}${new Date().getMonth() === 11 ? ' so far' : ''}. Choose the JSON file from the game's "download your data" (on your account page, linked below). It's read here in your browser; nothing from it is kept or sent anywhere. Only numbers are shown: none of your writing, and no one else's names.` }),
+                pickBtn(),
+                el('div', { className: 'pbn-rc__get' }, 'No export yet? Download it on your ',
+                  el('a', { href: 'https://philadelphiabynight.net/account', target: '_blank', rel: 'noopener', textContent: 'account page' }), '.')])));
         box.setAttribute('role', 'dialog');
         box.setAttribute('aria-modal', 'true');
         box.setAttribute('aria-label', 'Year in recap');
@@ -6575,6 +6581,7 @@
         .pbn-rc__x { margin-left: auto; background: none; border: 0; color: #9a8a7a; font-size: 1.7rem; cursor: pointer; }
         .pbn-rc__x:hover { color: #e8ddd0; }
         .pbn-rc__body { overflow: auto; padding: 8px 26px 26px; }
+        .pbn-rc__get { margin-top: 14px; color: #9a8a7a; }
         .pbn-rc__upto { margin: 0 0 12px; color: #9a8a7a; font-style: italic; }
         .pbn-rc__intro { max-width: 60ch; margin: 10px 0 18px; color: #c4b49a; font-size: 1.05rem; }
         .pbn-rc__btn { padding: 10px 22px; cursor: pointer; background: #5a1212; color: #f3e6cf; border: 1px solid #9e2b2b; border-radius: 5px; font: inherit; font-size: 1.05rem; }
