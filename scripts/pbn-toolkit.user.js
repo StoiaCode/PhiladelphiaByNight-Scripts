@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.4
+// @version      1.32.5
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.4';
+  const TK_VERSION = '1.32.5';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5212,8 +5212,15 @@
       // one out completely before the new one fades in; a change in strength
       // (walking in or out) eases over instead of jumping.
       const FADE_STEP = 1 / 90; // about 1.5 s at 60 frames a second
-      function wxFrame() {
+      // At most ~60 drawn frames a second. requestAnimationFrame follows the
+      // monitor, so a 144 or 240 Hz screen would redraw the whole layer that
+      // often (GPU coil whine) and, since drops move per frame, rain falls
+      // faster there. In-between frames just wait for the next one.
+      let wxLast = 0;
+      function wxFrame(t) {
         wxRaf = 0;
+        if (wxLast && t - wxLast < 1000 / 60 - 4) { wxRaf = requestAnimationFrame(wxFrame); return; }
+        wxLast = t;
         const want = wxNow();
         frameNo++;
         const storming = want?.cond === 'storm' || ['bg', 'img'].some(k => wxLayers[k]?.st?.cond === 'storm');
@@ -5253,7 +5260,7 @@
         document.documentElement.setAttribute('data-pbn-wx', wxLayers.bg?.st?.cond || wxLayers.img?.st?.cond || '');
         wxRaf = requestAnimationFrame(wxFrame);
       }
-      function wxKick() { if (!wxRaf && WX && !calm()) { frameNo = 0; wxRaf = requestAnimationFrame(wxFrame); } }
+      function wxKick() { if (!wxRaf && WX && !calm()) { frameNo = 0; wxLast = 0; wxRaf = requestAnimationFrame(wxFrame); } }
       function wxSync() {
         const st = readWeather();
         const key = st ? [st.cond, st.precip, st.vis, st.inside, st.bleed].join('|') : '';
