@@ -285,6 +285,28 @@ game's usual confirmation; whatever you were typing stays. The last one used
 has a ✓. If the game refuses (a short desc too long, say), the dialog opens so
 you can see why.
 
+**Pieces (toolkit only):** text that many presets share, like the paragraph
+about your looks or an outfit. Change a piece once and every preset that uses
+it changes with it, so a new scar doesn't mean re-saving twenty presets.
+
+- **Making one:** in `/setdesc`, select the text in a field and click **New
+  piece from the selected text…** in the **Pieces** row. Name it. Every saved
+  preset that has that text word for word starts using the piece; the form
+  tells you which before you confirm.
+- **Changing one:** click its chip (the number is how many presets use it),
+  edit, **Save changes**. If the old text is in the open window too, it's
+  swapped there as well, so you can Save and wear it at once. The form also
+  lists presets that *don't* use the piece, which is how you spot one with an
+  older copy of the text.
+- **Building a look from pieces:** click a piece, then **Insert into
+  description** puts its text where your cursor was. When you save a preset,
+  the toolkit spots pieces in the text and links them (you can untick any).
+- **Deleting a piece** leaves its text in the presets; they just stop changing
+  with it.
+
+A gold piece chip means that piece is in the description below. The game only
+ever sees finished text.
+
 ---
 
 ## PbN Language Switcher

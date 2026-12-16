@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.32.5
+// @version      1.33.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.32.5';
+  const TK_VERSION = '1.33.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2367,8 +2367,8 @@
   defineModule({
     id: 'desc-presets',
     name: 'Description Presets',
-    description: 'Save your /setdesc looks per character and switch between them with the masks icon by the command box.',
-    note: 'You save a preset from the Presets row in the /setdesc window.',
+    description: 'Save your /setdesc looks per character and switch between them with the masks icon by the command box. Pieces let many looks share text you change in one place.',
+    note: 'You save presets and pieces from the Presets and Pieces rows in the /setdesc window.',
     start(c) {
       const KEY = 'pbn-desc-presets';
       const FIELDS = [
@@ -2382,6 +2382,8 @@
       function charData(all, name) {
         const d = all[name] || (all[name] = { presets: [], last: null });
         if (!Array.isArray(d.presets)) d.presets = [];
+        if (!Array.isArray(d.pieces)) d.pieces = [];
+        d.pieces = d.pieces.filter(x => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.text === 'string');
         return d;
       }
       const charName = () => c.getCharName() || 'default';
@@ -2402,57 +2404,165 @@
       }
       const presetParts = p => FIELDS.filter(f => typeof p[f.key] === 'string').map(f => f.label).join(', ');
 
+      // Pieces: named stretches of text that several presets share ("Look",
+      // "Outfit: coat"). A preset still keeps its finished text in short/full/
+      // arrive/depart, so applying it, the quick menu and the old standalone
+      // script read it unchanged. links records which parts of a field are
+      // pieces: links.full = ['own text', { p: pieceId }, 'more own text'].
+      // Changing a piece rewrites the finished text of every preset linking it.
+      const pieceById = (d, id) => d.pieces.find(x => x.id === id);
+      const segsOf = (p, k) => (p.links && Array.isArray(p.links[k])) ? p.links[k] : [p[k]];
+      const isRef = s => !!s && typeof s === 'object' && typeof s.p === 'string';
+      function setLinks(p, k, segs) {
+        if (segs.some(isRef)) (p.links || (p.links = {}))[k] = segs;
+        else if (p.links) { delete p.links[k]; if (!Object.keys(p.links).length) delete p.links; }
+      }
+      // Cut a piece's text out of a field's own text, leaving a link in its place.
+      function splitSegs(segs, pc) {
+        const out = [];
+        segs.forEach(s => {
+          if (typeof s !== 'string') { out.push(s); return; }
+          s.split(pc.text).forEach((b, i) => { if (i) out.push({ p: pc.id }); if (b) out.push(b); });
+        });
+        return out;
+      }
+      function linkPieces(p, pieces) {
+        const longestFirst = pieces.filter(pc => pc.text).sort((a, b) => b.text.length - a.text.length);
+        FIELDS.forEach(f => {
+          if (typeof p[f.key] !== 'string') return;
+          let segs = segsOf(p, f.key);
+          longestFirst.forEach(pc => { segs = splitSegs(segs, pc); });
+          setLinks(p, f.key, segs);
+        });
+      }
+      function renderSegs(d, segs) {
+        let out = '';
+        for (const s of segs) {
+          if (typeof s === 'string') out += s;
+          else { const pc = isRef(s) && pieceById(d, s.p); if (!pc) return null; out += pc.text; }
+        }
+        return out;
+      }
+      function refreshPresets(d) {
+        d.presets.forEach(p => {
+          if (!p.links) return;
+          Object.keys(p.links).forEach(k => { const t = renderSegs(d, segsOf(p, k)); if (t !== null) p[k] = t; });
+        });
+      }
+      const linksPiece = (p, id) => !!p.links && Object.values(p.links).some(segs => Array.isArray(segs) && segs.some(s => isRef(s) && s.p === id));
+      const presetsUsing = (d, id) => d.presets.filter(p => linksPiece(p, id));
+      const piecesOfPreset = (d, p) => d.pieces.filter(pc => linksPiece(p, pc.id));
+      // Presets with this text in their own (not yet linked) text.
+      const presetsContaining = (d, text) => !text ? [] : d.presets.filter(p =>
+        FIELDS.some(f => typeof p[f.key] === 'string' && segsOf(p, f.key).some(s => typeof s === 'string' && s.includes(text))));
+      function unlinkPiece(d, pc) {
+        d.presets.forEach(p => {
+          if (!p.links) return;
+          Object.keys(p.links).forEach(k => {
+            const segs = [];
+            segsOf(p, k).forEach(s => {
+              const v = isRef(s) && s.p === pc.id ? pc.text : s;
+              if (typeof v === 'string' && typeof segs[segs.length - 1] === 'string') segs[segs.length - 1] += v;
+              else segs.push(v);
+            });
+            setLinks(p, k, segs);
+          });
+        });
+        d.pieces = d.pieces.filter(x => x.id !== pc.id);
+      }
+      const newPieceId = () => 'pc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      // Preset names can hold commas, so they're listed with dots.
+      const names = (list, max = 6) => list.length <= max ? list.join(' · ') : `${list.slice(0, max).join(' · ')} and ${list.length - max} more`;
+      const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
       c.addStyle(`
         .pbn-dp-section { padding-top: 0 !important; }
         .pbn-dp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
-        .pbn-dp-chips__empty { opacity: .7; font-size: .95rem; font-style: italic; }
+        .pbn-dp-chips__empty { opacity: .75; font-size: 1rem; font-style: italic; line-height: 1.4; }
         .pbn-dp-chip { display: inline-flex; align-items: stretch; overflow: hidden; border: 1px solid #ffffff2e; border-radius: 999px; background: #ffffff0d; }
         .pbn-dp-chip--active { border-color: #c49a4a; background: #c49a4a26; }
+        .pbn-dp-chip--editing { border-color: #e8ddd0; border-style: dashed; }
         .pbn-dp-chip button { background: none; border: 0; color: #e8ddd0; cursor: pointer; font: inherit; font-size: .95rem; line-height: 1.3; }
         .pbn-dp-chip__apply { padding: 5px 12px; }
         .pbn-dp-chip--active .pbn-dp-chip__apply { color: #f3e2b8; }
         .pbn-dp-chip__apply:hover { background: #ffffff14; }
+        .pbn-dp-chip__n { display: inline-block; margin-left: 7px; padding: 0 6px; border-radius: 999px; background: #ffffff1f; font-size: .85rem; opacity: .85; }
         .pbn-dp-chip__del { padding: 5px 10px 5px 8px; opacity: .55; border-left: 1px solid #ffffff1f !important; }
         .pbn-dp-chip__del:hover { opacity: 1; color: #e07062; background: #ffffff0d; }
+        .pbn-dp-pieces { margin-top: 14px; }
         .pbn-dp-link { background: none; border: 0; padding: 2px 0; cursor: pointer; color: #c49a4a; font: inherit; font-size: .95rem; text-decoration: underline dotted; }
         .pbn-dp-link:hover { color: #f3e2b8; }
         .pbn-dp-form { display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid #ffffff1f; border-radius: 6px; background: #0000002e; }
         .pbn-dp-form--open { display: block; }
-        .pbn-dp-form__name {
+        .pbn-dp-form__title { font-size: 1rem; font-weight: 600; color: #f3e2b8; margin-bottom: 8px; }
+        .pbn-dp-form__name, .pbn-dp-form__text {
           width: 100%; box-sizing: border-box; padding: 6px 9px; margin-bottom: 8px; background: #00000040; color: #e8ddd0;
           border: 1px solid #ffffff2e; border-radius: 4px; font: inherit; font-size: 1rem;
         }
-        .pbn-dp-form__name:focus { outline: none; border-color: #c49a4a; }
+        .pbn-dp-form__text { min-height: 7em; resize: vertical; line-height: 1.4; }
+        .pbn-dp-form__name:focus, .pbn-dp-form__text:focus { outline: none; border-color: #c49a4a; }
         .pbn-dp-form__parts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; font-size: .95rem; }
         .pbn-dp-form__parts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-        .pbn-dp-form__row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
-        .pbn-dp-form__msg { flex: 1; color: #e07062; font-size: .95rem; }
+        .pbn-dp-form__sub { width: 100%; font-size: 1rem; opacity: .85; margin-bottom: 2px; }
+        .pbn-dp-form__info { font-size: 1rem; line-height: 1.4; opacity: .9; margin-bottom: 10px; }
+        .pbn-dp-form__row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+        .pbn-dp-form__msg { flex: 1 1 100%; font-size: 1rem; line-height: 1.4; }
+        .pbn-dp-form__msg:empty { display: none; }
+        .pbn-dp-form__msg--err { color: #e07062; }
+        .pbn-dp-form__msg--ok { color: #9fd08a; }
         .pbn-dp-btn { cursor: pointer; padding: 5px 14px; border-radius: 4px; font: inherit; font-size: .95rem; background: #ffffff0d; color: #e8ddd0; border: 1px solid #ffffff2e; }
-        .pbn-dp-btn:hover { background: #ffffff1a; }
+        .pbn-dp-btn:hover:not(:disabled) { background: #ffffff1a; }
+        .pbn-dp-btn:disabled { opacity: .45; cursor: default; }
         .pbn-dp-btn--primary { background: #9e2b2b; border-color: #9e2b2b; color: #f3e6cf; }
-        .pbn-dp-btn--primary:hover { background: #b33434; }
+        .pbn-dp-btn--primary:hover:not(:disabled) { background: #b33434; }
+        .pbn-dp-btn--del { margin-right: auto; color: #e07062; border-color: #e0706255; }
         body.pbn-dp-auto .q-dialog:has(.desc-card) { visibility: hidden !important; }
       `);
 
       let autoRunning = false;
 
+      const msgSet = (el, text, kind = 'err') => { el.textContent = text; el.className = `pbn-dp-form__msg pbn-dp-form__msg--${kind}`; };
+      // Quasar closes the dialog on Escape keyup; our forms close themselves instead.
+      function escCloses(node, close) {
+        node.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+        node.addEventListener('keyup', e => { if (e.key === 'Escape') e.stopPropagation(); });
+      }
+
       function buildSaveForm(card, onSaved) {
         const nameInput = c.el('input', { type: 'text', className: 'pbn-dp-form__name', placeholder: 'Preset name, e.g. Hooded', maxLength: 40 });
         const boxes = FIELDS.map(f => { const b = c.el('input', { type: 'checkbox', checked: true }); b.dataset.key = f.key; return { b, f }; });
         const parts = c.el('div', { className: 'pbn-dp-form__parts' }, ...boxes.map(({ b, f }) => c.el('label', {}, b, f.label)));
+        const linkRow = c.el('div', { className: 'pbn-dp-form__parts' });
+        let linkBoxes = [];
         const msg = c.el('span', { className: 'pbn-dp-form__msg' });
         const cancel = c.el('button', { type: 'button', className: 'pbn-dp-btn', textContent: 'Cancel' });
         const save = c.el('button', { type: 'button', className: 'pbn-dp-btn pbn-dp-btn--primary', textContent: 'Save preset' });
-        const form = c.el('div', { className: 'pbn-dp-form' }, nameInput, parts, c.el('div', { className: 'pbn-dp-form__row' }, msg, cancel, save));
+        const form = c.el('div', { className: 'pbn-dp-form' }, nameInput, parts, linkRow, c.el('div', { className: 'pbn-dp-form__row' }, msg, cancel, save));
         const close = () => { form.classList.remove('pbn-dp-form--open'); msg.textContent = ''; };
+        const tickedKeys = () => boxes.filter(x => x.b.checked).map(x => x.b.dataset.key);
+        // Pieces whose text is in the ticked fields: offered as links, all ticked.
+        function showLinks() {
+          const d = charData(loadAll(), charName());
+          const cur = readCard(card);
+          const keys = tickedKeys();
+          const was = new Map(linkBoxes.map(x => [x.pc.id, x.b.checked]));
+          const found = d.pieces.filter(pc => pc.text && keys.some(k => typeof cur[k] === 'string' && cur[k].includes(pc.text)));
+          linkBoxes = found.map(pc => ({ pc, b: c.el('input', { type: 'checkbox', checked: was.has(pc.id) ? was.get(pc.id) : true }) }));
+          linkRow.textContent = '';
+          linkRow.style.display = found.length ? '' : 'none';
+          if (found.length) linkRow.append(c.el('div', { className: 'pbn-dp-form__sub', textContent: 'Uses these pieces (it changes when they do):' }),
+            ...linkBoxes.map(({ b, pc }) => c.el('label', {}, b, pc.name)));
+        }
+        boxes.forEach(x => x.b.addEventListener('change', showLinks));
         function submit() {
           const presetName = nameInput.value.trim();
-          const keys = boxes.filter(x => x.b.checked).map(x => x.b.dataset.key);
-          if (!presetName) { msg.textContent = 'Give the preset a name.'; nameInput.focus(); return; }
-          if (!keys.length) { msg.textContent = 'Tick at least one field.'; return; }
+          const keys = tickedKeys();
+          if (!presetName) { msgSet(msg, 'Give the preset a name.'); nameInput.focus(); return; }
+          if (!keys.length) { msgSet(msg, 'Tick at least one field.'); return; }
           const cur = readCard(card);
           const preset = { name: presetName };
           keys.forEach(k => { if (typeof cur[k] === 'string') preset[k] = cur[k]; });
+          linkPieces(preset, linkBoxes.filter(x => x.b.checked).map(x => x.pc));
           const all = loadAll();
           const d = charData(all, charName());
           const idx = d.presets.findIndex(p => p.name.toLowerCase() === presetName.toLowerCase());
@@ -2467,14 +2577,160 @@
         }
         cancel.addEventListener('click', close);
         save.addEventListener('click', submit);
-        nameInput.addEventListener('keydown', e => {
-          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-        });
-        nameInput.addEventListener('keyup', e => { if (e.key === 'Escape') e.stopPropagation(); }); // Quasar closes on Escape keyup
+        nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); } });
+        escCloses(form, close);
         return {
           form,
-          open() { form.classList.add('pbn-dp-form--open'); nameInput.value = ''; boxes.forEach(x => { x.b.checked = true; }); msg.textContent = ''; nameInput.focus(); },
+          open() {
+            form.classList.add('pbn-dp-form--open');
+            // The last look you put on: re-saving it after a change is the usual case.
+            nameInput.value = charData(loadAll(), charName()).last || '';
+            boxes.forEach(x => { x.b.checked = true; });
+            linkBoxes = [];
+            showLinks();
+            msg.textContent = '';
+            nameInput.focus(); nameInput.select();
+          },
+        };
+      }
+
+      // One form for making a piece and for changing one.
+      function buildPieceForm(card, getSel, onChange) {
+        const title = c.el('div', { className: 'pbn-dp-form__title' });
+        const nameInput = c.el('input', { type: 'text', className: 'pbn-dp-form__name', placeholder: 'Piece name, e.g. Look or Outfit: coat', maxLength: 40 });
+        const text = c.el('textarea', { className: 'pbn-dp-form__text', placeholder: 'The text of this piece, word for word as it goes in your description.' });
+        const info = c.el('div', { className: 'pbn-dp-form__info' });
+        const msg = c.el('span', { className: 'pbn-dp-form__msg' });
+        const del = c.el('button', { type: 'button', className: 'pbn-dp-btn pbn-dp-btn--del', textContent: 'Delete piece' });
+        const insert = c.el('button', { type: 'button', className: 'pbn-dp-btn', textContent: 'Insert into description' });
+        const cancel = c.el('button', { type: 'button', className: 'pbn-dp-btn', textContent: 'Close' });
+        const save = c.el('button', { type: 'button', className: 'pbn-dp-btn pbn-dp-btn--primary' });
+        const form = c.el('div', { className: 'pbn-dp-form' }, title, nameInput, text, info, c.el('div', { className: 'pbn-dp-form__row' }, msg, del, insert, cancel, save));
+        let editing = null; // piece id, or null while making a new one
+        const d0 = () => charData(loadAll(), charName());
+        const saved = () => editing && pieceById(d0(), editing);
+        const dirty = () => { const pc = saved(); return pc ? (pc.text !== text.value || pc.name !== nameInput.value.trim()) : !!(nameInput.value.trim() || text.value.trim()); };
+
+        function showInfo() {
+          const d = d0();
+          const pc = saved();
+          const t = text.value.trim();
+          if (!pc) {
+            const hits = presetsContaining(d, t).map(p => p.name);
+            info.textContent = !t ? 'Type the text, or close this, select text in a description field below and click New piece again.'
+              : hits.length ? `Found word for word in ${hits.length} of your ${plural(d.presets.length, 'preset', 'presets')}: ${names(hits)}. They will all use this piece.`
+              : 'Not in any saved preset yet. After making it, use Insert into description, then save a preset.';
+            return;
+          }
+          const using = presetsUsing(d, pc.id);
+          const users = using.map(p => p.name);
+          // The rest are named too: a preset with an older copy of the text shows up here.
+          const others = d.presets.filter(p => !using.includes(p)).map(p => p.name);
+          const changed = pc.text !== text.value;
+          info.textContent = !users.length ? 'No preset uses this piece yet.'
+            : changed ? `Saving changes the text in ${plural(users.length, 'preset', 'presets')}: ${names(users)}.`
+            : `Used in ${users.length} of your ${plural(d.presets.length, 'preset', 'presets')}: ${names(users)}.` + (others.length ? ` Not in: ${names(others)}.` : '');
+          insert.disabled = changed;
+          insert.title = changed ? 'Save your changes first' : 'Puts the text where your cursor was in the description fields';
+        }
+        function setMode(pc) {
+          editing = pc ? pc.id : null;
+          title.textContent = pc ? `Piece: ${pc.name}` : 'New piece';
+          save.textContent = pc ? 'Save changes' : 'Make piece';
+          del.style.display = insert.style.display = pc ? '' : 'none';
+          if (pc) { nameInput.value = pc.name; text.value = pc.text; }
+          showInfo();
+        }
+        const close = () => { form.classList.remove('pbn-dp-form--open'); editing = null; msg.textContent = ''; onChange(); };
+        function submit() {
+          const name = nameInput.value.trim();
+          const body = text.value.trim();
+          if (!name) { msgSet(msg, 'Give the piece a name.'); nameInput.focus(); return; }
+          if (!body) { msgSet(msg, editing ? 'A piece needs some text. To get rid of it, use Delete piece.' : 'A piece needs some text.'); text.focus(); return; }
+          const all = loadAll();
+          const d = charData(all, charName());
+          if (d.pieces.some(x => x.id !== editing && x.name.toLowerCase() === name.toLowerCase())) { msgSet(msg, `There is already a piece called "${name}".`); nameInput.focus(); return; }
+          if (!editing) {
+            const pc = { id: newPieceId(), name, text: body };
+            const hits = presetsContaining(d, body);
+            d.pieces.push(pc);
+            hits.forEach(p => linkPieces(p, [pc]));
+            saveAll(all);
+            setMode(pc);
+            msgSet(msg, hits.length ? `Made. ${plural(hits.length, 'preset uses', 'presets use')} it now.` : 'Made.', 'ok');
+          } else {
+            const pc = pieceById(d, editing);
+            if (!pc) { close(); return; }
+            const old = pc.text;
+            pc.name = name;
+            pc.text = body;
+            refreshPresets(d);
+            saveAll(all);
+            let note = '';
+            if (old !== body) {
+              // Same change in the window, if the old text is in it.
+              let hit = false;
+              FIELDS.forEach(f => {
+                const n = fieldEl(card, f);
+                if (n && n.value.includes(old)) { c.setNativeValue(n, n.value.split(old).join(body)); hit = true; }
+              });
+              const used = presetsUsing(d, pc.id).length;
+              note = (used ? ` Changed in ${plural(used, 'preset', 'presets')}.` : '') +
+                (hit ? ' The description below has the new text too; click Save to wear it.' : '');
+            }
+            setMode(pc);
+            msgSet(msg, `Saved.${note}`, 'ok');
+          }
+          onChange();
+        }
+        function doInsert() {
+          const pc = saved();
+          if (!pc) return;
+          const s = getSel();
+          const f = FIELDS.find(x => x.key === s?.key) || FIELDS[1];
+          const n = fieldEl(card, f);
+          if (!n) return;
+          const v = n.value;
+          // At the cursor (after any selection, never over it); else at the end of the full description.
+          let at = s && s.key === f.key ? Math.min(Math.max(s.end, 0), v.length) : v.length;
+          let ins = pc.text;
+          if (!s && v && !v.endsWith('\n')) ins = '\n\n' + ins;
+          c.setNativeValue(n, v.slice(0, at) + ins + v.slice(at));
+          at += ins.length;
+          n.focus();
+          try { n.setSelectionRange(at, at); } catch (e) { /* input type without selection */ }
+          msgSet(msg, `Inserted into ${f.label}.`, 'ok');
+        }
+        del.addEventListener('click', () => {
+          const pc = saved();
+          if (!pc) return;
+          const all = loadAll();
+          const d = charData(all, charName());
+          const used = presetsUsing(d, pc.id).length;
+          if (!confirm(`Delete the piece "${pc.name}"?` + (used ? `\n\nThe ${plural(used, 'preset', 'presets')} using it keep the text as their own; they just stop changing with it.` : ''))) return;
+          unlinkPiece(d, pieceById(d, pc.id));
+          saveAll(all);
+          close();
+        });
+        insert.addEventListener('click', doInsert);
+        cancel.addEventListener('click', () => { if (!dirty() || confirm('Close without saving your changes to this piece?')) close(); });
+        save.addEventListener('click', submit);
+        text.addEventListener('input', () => { showInfo(); msg.textContent = ''; });
+        nameInput.addEventListener('input', () => { msg.textContent = ''; });
+        nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); } });
+        escCloses(form, () => { if (!dirty() || confirm('Close without saving your changes to this piece?')) close(); });
+        return {
+          form,
+          editingId: () => (form.classList.contains('pbn-dp-form--open') ? editing ?? '' : null),
+          // pc: edit that piece; else a new one, filled with selected text if any.
+          open(pc, selected) {
+            if (form.classList.contains('pbn-dp-form--open') && dirty() && !confirm('Leave your unsaved changes to this piece?')) return;
+            form.classList.add('pbn-dp-form--open');
+            msg.textContent = '';
+            if (pc) { setMode(pc); text.focus(); }
+            else { nameInput.value = ''; text.value = (selected || '').trim(); setMode(null); nameInput.focus(); }
+            onChange();
+          },
         };
       }
 
@@ -2485,22 +2741,55 @@
         const section = c.el('div', { className: 'q-card__section q-card__section--vert q-pb-sm pbn-dp-section' });
         c.copyScopeAttrs(first, section);
         const siteLabel = card.querySelector('.desc-field-label');
-        const head = c.el('div', { className: 'desc-field-label' });
-        head.innerHTML = '<i aria-hidden="true" class="q-icon notranslate material-icons q-mr-xs text-grey-5" style="font-size:14px"><span aria-hidden="true">theater_comedy</span></i><span>Presets</span>';
-        head.append(c.el('span', { className: 'desc-field-hint', textContent: '— click a look to fill the fields, then Save' }));
-        c.copyScopeAttrs(siteLabel, head);
-        head.querySelectorAll('*').forEach(n => c.copyScopeAttrs(siteLabel, n));
+        const mkHead = (icon, label, hint) => {
+          const head = c.el('div', { className: 'desc-field-label' });
+          head.innerHTML = `<i aria-hidden="true" class="q-icon notranslate material-icons q-mr-xs text-grey-5" style="font-size:14px"><span aria-hidden="true">${icon}</span></i>`;
+          head.append(c.el('span', { textContent: label }), c.el('span', { className: 'desc-field-hint', textContent: hint }));
+          c.copyScopeAttrs(siteLabel, head);
+          head.querySelectorAll('*').forEach(n => c.copyScopeAttrs(siteLabel, n));
+          return head;
+        };
+
+        // Where the cursor or selection last was in one of the four fields.
+        let sel = null;
+        const track = e => {
+          const f = FIELDS.find(x => e.target.matches?.(x.sel));
+          if (!f) return;
+          try { sel = { key: f.key, start: e.target.selectionStart, end: e.target.selectionEnd }; } catch (err) { sel = null; }
+          syncNewLink();
+        };
+        ['select', 'keyup', 'mouseup', 'focusin', 'input'].forEach(t => card.addEventListener(t, track));
+        const selectedText = () => {
+          if (!sel || sel.start == null || sel.end <= sel.start) return '';
+          const n = fieldEl(card, FIELDS.find(x => x.key === sel.key));
+          return n ? n.value.slice(sel.start, sel.end).trim() : '';
+        };
+
         const chips = c.el('div', { className: 'pbn-dp-chips' });
         const link = c.el('button', { type: 'button', className: 'pbn-dp-link', textContent: 'Save current as preset…' });
         const saveForm = buildSaveForm(card, () => render());
         link.addEventListener('click', () => saveForm.open());
+
+        const pieceChips = c.el('div', { className: 'pbn-dp-chips' });
+        const newLink = c.el('button', { type: 'button', className: 'pbn-dp-link' });
+        newLink.addEventListener('mousedown', e => e.preventDefault()); // keep the field's selection
+        const pieceForm = buildPieceForm(card, () => sel, () => render());
+        newLink.addEventListener('click', () => pieceForm.open(null, selectedText()));
+        function syncNewLink() {
+          newLink.textContent = selectedText() ? 'New piece from the selected text…' : 'New piece…';
+        }
+        syncNewLink();
+
         function render() {
           const name = charName();
           const d = charData(loadAll(), name);
+          const cur = readCard(card);
           chips.textContent = '';
-          if (!d.presets.length) { chips.append(c.el('span', { className: 'pbn-dp-chips__empty', textContent: `No presets for ${name} yet.` })); return; }
+          if (!d.presets.length) chips.append(c.el('span', { className: 'pbn-dp-chips__empty', textContent: `No presets for ${name} yet.` }));
           d.presets.forEach(p => {
-            const apply = c.el('button', { type: 'button', className: 'pbn-dp-chip__apply', textContent: p.name, title: `Fill: ${presetParts(p)}` });
+            const used = piecesOfPreset(d, p).map(pc => pc.name);
+            const apply = c.el('button', { type: 'button', className: 'pbn-dp-chip__apply', textContent: p.name,
+              title: `Fills: ${presetParts(p)}` + (used.length ? `\nPieces: ${used.join(', ')}` : '') });
             apply.addEventListener('click', () => {
               applyToCard(card, p);
               const all = loadAll(); charData(all, name).last = p.name; saveAll(all);
@@ -2518,10 +2807,30 @@
             });
             chips.append(c.el('span', { className: 'pbn-dp-chip' + (presetMatches(card, p) ? ' pbn-dp-chip--active' : '') }, apply, del));
           });
+
+          pieceChips.textContent = '';
+          if (!d.pieces.length) {
+            pieceChips.append(c.el('span', { className: 'pbn-dp-chips__empty',
+              textContent: 'No pieces yet. Select text you repeat in many presets, like the paragraph about your looks, then click New piece.' }));
+          }
+          const editing = pieceForm.editingId();
+          d.pieces.forEach(pc => {
+            const n = presetsUsing(d, pc.id).length;
+            const inWindow = FIELDS.some(f => typeof cur[f.key] === 'string' && cur[f.key].includes(pc.text));
+            const b = c.el('button', { type: 'button', className: 'pbn-dp-chip__apply',
+              title: `Change or insert "${pc.name}". Used in ${plural(n, 'preset', 'presets')}.` + (inWindow ? '\nIn the description below.' : '') },
+            pc.name, c.el('span', { className: 'pbn-dp-chip__n', textContent: String(n) }));
+            b.setAttribute('aria-label', `Piece ${pc.name}, used in ${plural(n, 'preset', 'presets')}`);
+            b.addEventListener('click', () => pieceForm.open(pc));
+            pieceChips.append(c.el('span', { className: 'pbn-dp-chip' + (inWindow ? ' pbn-dp-chip--active' : '') + (editing === pc.id ? ' pbn-dp-chip--editing' : '') }, b));
+          });
         }
         render();
         card.addEventListener('input', e => { if (!e.target.closest('.pbn-dp-section')) render(); });
-        section.append(head, chips, link, saveForm.form);
+        const pieces = c.el('div', { className: 'pbn-dp-pieces' },
+          mkHead('extension', 'Pieces', '— shared text: change it once and every preset using it follows'),
+          pieceChips, newLink, pieceForm.form);
+        section.append(mkHead('theater_comedy', 'Presets', '— click a look to fill the fields, then Save'), chips, link, saveForm.form, pieces);
         first.after(section);
       }
 
