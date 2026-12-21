@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.33.0
+// @version      1.33.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.33.0';
+  const TK_VERSION = '1.33.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4398,23 +4398,77 @@
         row.classList.add('pbn-dos-folded');
         row.append(stub);
       }
-      // Rows are scanned once. live = arrived just now (not already on the
-      // page), so it may replace a saved look and open the dossier.
+      // A /look result. live = it just arrived, so it replaces the saved look
+      // and may open the dossier; else it's only saved if none is.
+      function takeLook(row, live) {
+        const l = lookOf(row);
+        if (!l) return null;
+        const data = extractLook(row);
+        const saved = saveLook(l.key, { ...data, orig: l.orig, at: Date.now() }, !live);
+        autoLink(l.orig, data.sub);
+        if (live && AUTO_OPEN) openDossier(l.orig, { quiet: true });
+        else if (saved) renderDossier(false);
+        return l;
+      }
+
+      // Looks are read from the game's two message lists (RP and Activity),
+      // not from the chat on screen: the chat only shows the open tab, and
+      // switching tabs rebuilds every row, so the screen can't tell a new
+      // look from an old one and misses looks that land in the hidden tab.
+      // A message is the row's HTML, so it's rendered off-page and read the
+      // same way. Messages already there when we hook in, or flagged as
+      // history, are old.
+      let lookHook = null;
+      const lookOld = new WeakSet(), lookSeen = new WeakSet();
+      let lastLive = null; // { key, html, t }: the same look in both lists counts once
+      function drainLooks(list) {
+        for (const m of list) {
+          const raw = m?.__v_raw || m;
+          if (!raw || typeof raw !== 'object' || lookSeen.has(raw)) continue;
+          if (typeof raw.html !== 'string' || !raw.html.includes('look-output')) { lookSeen.add(raw); continue; }
+          if (!bookCharReady()) return; // tried again once the character is known
+          if (lookSeen.has(raw)) continue; // a character switch just re-read the chat, this one included
+          lookSeen.add(raw);
+          const row = document.createElement('div');
+          row.setAttribute('role', 'article');
+          row.innerHTML = raw.html;
+          process(row);
+          let live = !lookOld.has(raw) && !raw.isHistory;
+          const l = lookOf(row);
+          if (!l) continue;
+          if (live && lastLive && lastLive.key === l.key && lastLive.html === raw.html && Date.now() - lastLive.t < 3000) live = false;
+          if (live) lastLive = { key: l.key, html: raw.html, t: Date.now() };
+          takeLook(row, live);
+        }
+      }
+      function syncLookHook() {
+        if (!CARDS) return;
+        if (lookHook && lookHook.inst.isUnmounted) unhookLooks();
+        if (lookHook) return;
+        const inst = c.findPlayInstance();
+        const p = inst?.proxy;
+        if (!p || typeof p.$watch !== 'function') return;
+        const keys = ['messages', 'activityMessages'];
+        keys.forEach(k => p[k].forEach(m => lookOld.add(m?.__v_raw || m)));
+        const stops = keys.map(k => p.$watch(() => { const a = p[k]; return a.length ? a[a.length - 1] : null; }, () => drainLooks(p[k]), { flush: 'sync' }));
+        lookHook = { inst, p, stops };
+        keys.forEach(k => drainLooks(p[k]));
+      }
+      function unhookLooks() { lookHook?.stops.forEach(s => s()); lookHook = null; }
+
+      // Rows are scanned once. With the message lists hooked, the chat only
+      // folds looks; without them (fallback), live = the row arrived just now.
       function dossierScan(root, live) {
         if (!CARDS) return;
+        if (!lookHook) syncLookHook();
+        else if (lookHook.p) ['messages', 'activityMessages'].forEach(k => drainLooks(lookHook.p[k])); // anything waiting on the character
         const rows = root.matches?.(ROW) ? [root] : Array.from(root.querySelectorAll(ROW));
         for (const row of rows) {
           if (row.dataset.pbnDos) continue;
           row.dataset.pbnDos = '1';
           row.querySelectorAll('.' + NM).forEach(sp => seenAt.set(keyOf(sp.dataset.pbnNmOrig), ++seenTick));
-          const l = lookOf(row);
-          if (!l) continue;
-          const data = extractLook(row);
-          const saved = saveLook(l.key, { ...data, orig: l.orig, at: Date.now() }, !live);
-          autoLink(l.orig, data.sub);
-          if (FOLD) fold(row, l);
-          if (live && AUTO_OPEN) openDossier(l.orig, { quiet: true });
-          else if (saved) renderDossier(false);
+          const l = lookHook ? lookOf(row) : takeLook(row, live);
+          if (l && FOLD) fold(row, l);
         }
       }
 
@@ -4857,6 +4911,7 @@
         loadBook();
         const run = () => {
           syncChar();
+          syncLookHook();
           syncContainer();
           syncIdentities();
           syncRoom();
@@ -4869,6 +4924,7 @@
         window.addEventListener('resize', placeDossier);
       }, () => {
         closeDossier();
+        unhookLooks();
         document.removeEventListener('contextmenu', onChatContext);
         window.removeEventListener('resize', placeDossier);
         clearInterval(tick);
