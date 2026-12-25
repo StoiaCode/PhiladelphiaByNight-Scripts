@@ -469,6 +469,10 @@ Small things, for the atmosphere:
   piles up on the tab bar, the chat, the command bar, the room picture and the
   map, hanging over their corners. It melts above +1 °C, and the dawn fire
   burns it away.
+- **A broom** leans in the snow on the room picture. Click it and it follows
+  your pointer, brushing off the snow wherever you pass. The page works as
+  usual meanwhile. Click its spot again or press Escape to put it back. While
+  it keeps snowing, swept spots fill up again.
 
 Each has a switch in the panel, and the faint ▸ at its end shows it. The roll
 effects need the [Roll Log](#roll-log-toolkit-only). With "reduce motion" set

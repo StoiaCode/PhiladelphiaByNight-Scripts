@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.33.1
+// @version      1.34.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.33.1';
+  const TK_VERSION = '1.34.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5655,10 +5655,11 @@
       // night; the amount survives a reload. Drawn on a layer above the panels
       // that only covers their top edges and lets clicks through.
       const CAPS = opt('touches', 'snowcaps', true);
-      const CAP_KEY = 'pbn-snowcaps'; // { night, amount: 0..1, at }
+      const CAP_KEY = 'pbn-snowcaps'; // { night, amount: 0..1, at, swept: { [cap id]: [how much was brushed off, per bin] } }
       // [id, element, how tall the pile may get]: low where something sits right above (the chat has the presence bar)
       const CAP_SPOTS = [['tabs', '.chat-tab-bar', 18], ['chat', '.chat-container', 10], ['input', '.command-bar', 14], ['image', '.room-image-wrap', 24], ['map', '.map-zone', 14]];
       const OVER = 7; // how far a cap hangs past each side
+      const BINS = 64; // a cap's width is tracked in this many pieces for the broom
       const nightKey = () => {
         const now = Date.now(), d = new Date(now);
         let st0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + nightStart() * 60000;
@@ -5666,24 +5667,37 @@
         return new Date(st0).toISOString().slice(0, 10);
       };
       let caps = (() => {
-        try { const v = JSON.parse(localStorage.getItem(CAP_KEY) || 'null'); if (v && Number.isFinite(v.amount)) return v; } catch (e) { /* fresh */ }
-        return { night: '', amount: 0, at: Date.now() };
+        try {
+          const v = JSON.parse(localStorage.getItem(CAP_KEY) || 'null');
+          if (v && Number.isFinite(v.amount)) {
+            const swept = v.swept && typeof v.swept === 'object' ? v.swept : {};
+            for (const id of Object.keys(swept)) if (!Array.isArray(swept[id]) || swept[id].length !== BINS || !swept[id].every(Number.isFinite)) delete swept[id];
+            return { ...v, swept };
+          }
+        } catch (e) { /* fresh */ }
+        return { night: '', amount: 0, at: Date.now(), swept: {} };
       })();
       let capForce = 0, capLayer = null, capTimer = null, capSaved = 0;
       const capsSave = () => { try { localStorage.setItem(CAP_KEY, JSON.stringify(caps)); } catch (e) { /* stays in memory */ } };
-      function meltCaps() { if (caps.amount > 0) { caps.amount = 0; capsSave(); drawCaps(); } }
+      function meltCaps() { if (caps.amount > 0) { caps.amount = 0; caps.swept = {}; capsSave(); drawCaps(); } }
       function capsTick() {
         const now = Date.now();
         const dt = Math.min(60, Math.max(0, (now - (caps.at || now)) / 1000)); // a long gap (page closed) adds nothing
         caps.at = now;
         const key = nightKey();
-        if (caps.night !== key) { caps.night = key; caps.amount = 0; }
+        if (caps.night !== key) { caps.night = key; caps.amount = 0; caps.swept = {}; }
         const w = readWeather();
         if (w) {
           // moderate snow fills a cap in about 45 minutes; above +1 °C it melts in about 8
-          if (w.cond === 'snow') caps.amount = Math.min(1, caps.amount + dt * (0.3 + w.precip * 0.14) / 2700);
-          else if (Number.isFinite(w.temp) && w.temp > 33.8) caps.amount = Math.max(0, caps.amount - dt / 480);
+          if (w.cond === 'snow') {
+            const fresh = dt * (0.3 + w.precip * 0.14) / 2700, before = caps.amount;
+            caps.amount = Math.min(1, before + fresh);
+            // a full pile stops growing, but a swept spot keeps filling up again
+            const spill = fresh - (caps.amount - before);
+            if (spill > 0) for (const b of Object.values(caps.swept)) for (let i = 0; i < BINS; i++) b[i] = Math.max(0, b[i] - spill);
+          } else if (Number.isFinite(w.temp) && w.temp > 33.8) caps.amount = Math.max(0, caps.amount - dt / 480);
         }
+        for (const b of Object.values(caps.swept)) for (let i = 0; i < BINS; i++) b[i] = Math.min(b[i], caps.amount);
         if (now - capSaved > 20000) { capSaved = now; capsSave(); }
         drawCaps();
       }
@@ -5693,7 +5707,8 @@
         for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
         return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
       }
-      function capSvg(id, width, maxH, amt) {
+      // left(x): how much of the pile is still there at x, 0..1; null = untouched.
+      function capSvg(id, width, maxH, amt, left) {
         const rnd = seeded(id + '|' + caps.night);
         const W = width + 2 * OVER, h = 2 + amt * maxH;
         const dropL = 5 + rnd() * 6, dropR = 5 + rnd() * 6;
@@ -5707,6 +5722,46 @@
         const ice = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => ({ x: OVER + 10 + rnd() * (width - 20), len: (2 + rnd() * 7) * Math.min(1, amt * 1.4), w: 3 + rnd() * 2.5 }))
           .filter(i => i.len > 1.5).sort((a, b) => b.x - a.x);
         const f = v => v.toFixed(1);
+        const H = base + Math.max(dropL, dropR, ...ice.map(i => i.len), 0) + 4;
+        const gid = 'pbn-cap-g-' + id;
+        const done = d => ({ W, H, top: base, html: '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + f(H - 4) + '"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e8eef8"/><stop offset="1" stop-color="#a9bad3"/></linearGradient></defs>'
+          + '<path d="' + d + '" fill="url(#' + gid + ')"/>' });
+        if (left) return done(sweptPath());
+        // Partly swept: the same outline, sampled every few pixels and pressed
+        // down where the broom has been. Each stretch still standing is a piece.
+        function sweptPath() {
+          const top = [pts[0]];
+          for (let i = 1; i < n - 1; i++) {
+            const a = top[top.length - 1], q = pts[i], b = [(q[0] + pts[i + 1][0]) / 2, (q[1] + pts[i + 1][1]) / 2];
+            const steps = Math.max(2, Math.ceil((b[0] - a[0]) / 4));
+            for (let t = 1; t <= steps; t++) { const u = t / steps, v = 1 - u; top.push([v * v * a[0] + 2 * v * u * q[0] + u * u * b[0], v * v * a[1] + 2 * v * u * q[1] + u * u * b[1]]); }
+          }
+          top.push(pts[n - 1]);
+          let out = '', run = null;
+          const close = end => {
+            if (!run) return;
+            const x0 = run[0][0], x1 = run[run.length - 1][0], start = run.start;
+            let p = start ? 'M0 ' + f(base + dropL * run.k0) + ' Q-1 ' + f(run[0][1]) + ' ' + f(x0) + ' ' + f(run[0][1]) : 'M' + f(x0) + ' ' + f(base) + ' L' + f(x0) + ' ' + f(run[0][1]);
+            for (const [x, y] of run) p += ' L' + f(x) + ' ' + f(y);
+            if (end) {
+              const k = run.k1;
+              p += ' Q' + f(W + 1) + ' ' + f(run[run.length - 1][1]) + ' ' + f(W) + ' ' + f(base + dropR * k) + ' Q' + f(W - OVER * 0.4) + ' ' + f(base + dropR * k + 2 * k) + ' ' + f(W - OVER) + ' ' + f(base);
+            } else p += ' L' + f(x1) + ' ' + f(base);
+            for (const i of ice) if (i.x - i.w / 2 > x0 && i.x + i.w / 2 < x1 && left(i.x) > 0.5) p += ' L' + f(i.x + i.w / 2) + ' ' + f(base) + ' L' + f(i.x) + ' ' + f(base + i.len) + ' L' + f(i.x - i.w / 2) + ' ' + f(base);
+            if (start) p += ' L' + f(OVER) + ' ' + f(base) + ' Q' + f(OVER * 0.4) + ' ' + f(base + (dropL + 2) * run.k0) + ' 0 ' + f(base + dropL * run.k0);
+            out += p + ' Z';
+            run = null;
+          };
+          top.forEach(([x, y], i) => {
+            const k = left(x);
+            if (k < 0.06) { close(false); return; }
+            if (!run) { run = []; run.start = i === 0; run.k0 = k; }
+            run.k1 = k;
+            run.push([x, base - (base - y) * k]);
+          });
+          close(true);
+          return out;
+        }
         let d = 'M0 ' + f(base + dropL) + ' Q' + f(-1) + ' ' + f(pts[0][1]) + ' ' + f(pts[0][0]) + ' ' + f(pts[0][1]);
         for (let i = 1; i < n - 1; i++) {
           const [x, y] = pts[i], [x2, y2] = pts[i + 1];
@@ -5717,35 +5772,181 @@
         d += ' Q' + f(W - OVER * 0.4) + ' ' + f(base + dropR + 2) + ' ' + f(W - OVER) + ' ' + f(base);
         for (const i of ice) d += ' L' + f(i.x + i.w / 2) + ' ' + f(base) + ' L' + f(i.x) + ' ' + f(base + i.len) + ' L' + f(i.x - i.w / 2) + ' ' + f(base);
         d += ' L' + f(OVER) + ' ' + f(base) + ' Q' + f(OVER * 0.4) + ' ' + f(base + dropL + 2) + ' 0 ' + f(base + dropL) + ' Z';
-        const H = base + Math.max(dropL, dropR, ...ice.map(i => i.len), 0) + 4;
-        const gid = 'pbn-cap-g-' + id;
-        return { W, H, top: base, html: '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e8eef8"/><stop offset="1" stop-color="#a9bad3"/></linearGradient></defs>'
-          + '<path d="' + d + '" fill="url(#' + gid + ')"/>' };
+        return done(d);
+      }
+      // What the broom took: the night's own record, or a throwaway one while the preview runs.
+      let sweptPreview = {};
+      const sweptNow = () => (capForce ? sweptPreview : caps.swept);
+      const capAmount = () => Math.max(capForce, caps.amount);
+      function leftAt(id, W, amt) {
+        const b = sweptNow()[id];
+        if (!b || !b.some(v => v > 0.001)) return null;
+        return x => {
+          const p = Math.max(0, Math.min(BINS - 1, x / W * BINS - 0.5)), i = Math.floor(p), j = Math.min(BINS - 1, i + 1);
+          return Math.max(0, 1 - (b[i] + (b[j] - b[i]) * (p - i)) / amt);
+        };
       }
       function drawCaps() {
-        const amt = Math.max(capForce, caps.amount);
-        if (!CAPS || amt < 0.02 || !c.isPlay()) { capLayer?.remove(); capLayer = null; return; }
+        const amt = capAmount();
+        if (!CAPS || amt < 0.02 || !c.isPlay()) { capLayer?.remove(); capLayer = null; broomOff(); placeBroom(); return; }
         if (!capLayer) { capLayer = c.el('div', { className: 'pbn-caps' }); capLayer.setAttribute('aria-hidden', 'true'); document.body.append(capLayer); }
         for (const [id, sel, maxH] of CAP_SPOTS) {
           const target = document.querySelector(sel);
           let el = capLayer.querySelector('[data-cap="' + id + '"]');
           const r = target && target.getClientRects().length ? target.getBoundingClientRect() : null;
           if (!r || r.width < 30 || r.height < 6) { el?.remove(); continue; }
-          const sig = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(amt * 60), caps.night].join('|');
+          const sig = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(amt * 60), caps.night, (sweptNow()[id] || []).map(v => Math.round(v * 40)).join('.')].join('|');
           if (el && el.dataset.sig === sig) continue;
-          const cap = capSvg(id, r.width, maxH, amt);
+          const cap = capSvg(id, r.width, maxH, amt, leftAt(id, r.width + 2 * OVER, amt));
           if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); el.dataset.cap = id; capLayer.append(el); }
           el.dataset.sig = sig;
           el.setAttribute('width', cap.W); el.setAttribute('height', cap.H); el.setAttribute('viewBox', '0 0 ' + cap.W + ' ' + cap.H);
           el.style.left = (r.left - OVER) + 'px'; el.style.top = (r.top - cap.top) + 'px';
           el.innerHTML = cap.html;
         }
+        placeBroom();
+      }
+
+      // ---- The broom. A small one stands in the snow on the room picture (or
+      // the next panel there is). Click it and it follows the pointer, brushing
+      // snow off wherever it passes; the page works as usual meanwhile, and the
+      // real cursor stays. Click it again or press Escape to put it back; it
+      // also goes back once all is clean, or after a while without sweeping.
+      // Swept spots fill up again while it keeps snowing.
+      const BROOM_AT = ['image', 'map', 'chat'];
+      const BROOM_REST = 30000; // put away after this long without touching snow
+      const BROOM_SVG = '<path d="M31 3 L17.5 21.5" stroke="#8a5a2c" stroke-width="2.6" stroke-linecap="round"/><path d="M31 3 L17.5 21.5" stroke="#c08a4e" stroke-width="1" stroke-linecap="round"/>'
+        + '<path d="M14.5 18.8 L20.6 23.2 L16.6 33 Q9 35.5 2.6 28.6 Z" fill="#d6a94c"/><path d="M15.6 21.5 L6.4 30.4 M17.2 22.6 L11 32.6 M18.8 23.4 L15.2 33" stroke="#94692a" stroke-width="1" fill="none"/>'
+        + '<path d="M13.9 18.2 L21.2 23.5" stroke="#8d1f24" stroke-width="3" stroke-linecap="round"/>';
+      let broomBtn = null, broom = null; // broom: { el, x, y, seen, last, drawQ } while in hand
+      const capBoxes = () => CAP_SPOTS.map(([id, sel, maxH]) => {
+        const t = capLayer?.querySelector('[data-cap="' + id + '"]') && document.querySelector(sel);
+        return t ? { id, maxH, r: t.getBoundingClientRect() } : null;
+      }).filter(Boolean);
+      // Is there anything worth sweeping? Compared in snow, not in shape, so a dusting (barely drawn yet) does not count.
+      function snowLeft() {
+        const amt = capAmount(), sw = sweptNow();
+        return !!capLayer && capBoxes().some(({ id }) => (sw[id] ? amt - Math.min(...sw[id]) : amt) >= 0.15);
+      }
+      function placeBroom() {
+        const spots = CAPS && capLayer && (broom || snowLeft()) ? capBoxes() : [];
+        const at = BROOM_AT.map(id => spots.find(b => b.id === id)).find(Boolean);
+        if (!at) { broomBtn?.remove(); broomBtn = null; return; }
+        if (!broomBtn) {
+          broomBtn = c.el('button', { type: 'button', className: 'pbn-broom-btn' });
+          broomBtn.append(svg('0 0 34 36', 26, 28, BROOM_SVG));
+          broomBtn.addEventListener('mousedown', e => e.preventDefault()); // the command box keeps the focus
+          broomBtn.addEventListener('click', e => { if (broom) broomOff(); else broomOn(e); });
+          document.body.append(broomBtn);
+        }
+        const label = broom ? 'Put the broom back (Esc)' : 'Sweep off the snow';
+        if (broomBtn.title !== label) { broomBtn.title = label; broomBtn.setAttribute('aria-label', label); broomBtn.setAttribute('aria-pressed', String(!!broom)); }
+        broomBtn.classList.toggle('pbn-broom-btn--out', !!broom);
+        broomBtn.style.left = (at.r.right - 40) + 'px';
+        broomBtn.style.top = Math.max(0, at.r.top - 23) + 'px';
+      }
+      function broomOn(e) {
+        const el = c.el('div', { className: 'pbn-broom' });
+        el.setAttribute('aria-hidden', 'true');
+        el.append(svg('0 0 34 36', 44, 47, BROOM_SVG));
+        document.body.append(el);
+        broom = { el, x: null, y: null, seen: Date.now(), last: Date.now(), drawQ: 0, rest: setInterval(() => { if (Date.now() - broom.last > BROOM_REST) broomOff(); }, 2000) };
+        window.addEventListener('pointermove', onSweep, { passive: true });
+        window.addEventListener('pointerdown', onSweep, { passive: true });
+        window.addEventListener('keydown', onBroomKey, true);
+        if (e.clientX || e.clientY) moveBroom(e.clientX, e.clientY, 0); else el.style.opacity = '0'; // from the keyboard: shows at the first move
+        placeBroom();
+      }
+      function broomOff() {
+        if (!broom) return;
+        const { el, rest, drawQ } = broom;
+        broom = null;
+        clearInterval(rest); cancelAnimationFrame(drawQ);
+        window.removeEventListener('pointermove', onSweep);
+        window.removeEventListener('pointerdown', onSweep);
+        window.removeEventListener('keydown', onBroomKey, true);
+        el.remove();
+        if (!capForce) capsSave();
+        if (capLayer) drawCaps();
+      }
+      function onBroomKey(e) {
+        if (e.key !== 'Escape') return;
+        e.preventDefault(); e.stopPropagation();
+        broomOff();
+      }
+      function moveBroom(x, y, dx) {
+        broom.el.style.opacity = '';
+        broom.el.style.transform = 'translate(' + (x - 13) + 'px,' + (y - 32) + 'px)'; // the bristles sit on the pointer
+        if (!calm()) broom.el.firstChild.style.transform = 'rotate(' + Math.max(-28, Math.min(28, dx * 1.6)) + 'deg)';
+      }
+      function onSweep(e) {
+        if (!broom) return;
+        const x = e.clientX, y = e.clientY;
+        // A tap or a pen/finger landing elsewhere starts a new stroke instead of drawing a line there.
+        const jump = broom.x === null || e.type === 'pointerdown' || Date.now() - broom.seen > 400;
+        const x0 = jump ? x : broom.x, y0 = jump ? y : broom.y;
+        broom.x = x; broom.y = y; broom.seen = Date.now();
+        moveBroom(x, y, x - x0);
+        const amt = capAmount(), boxes = capBoxes(), sw = sweptNow();
+        const steps = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 6)); // fast moves skip pixels: walk the line between
+        let took = false;
+        for (const { id, maxH, r } of boxes) {
+          const W = r.width + 2 * OVER, tall = 2 + amt * maxH;
+          let bins = sw[id], n = 0, sum = 0;
+          for (let s = 1; s <= steps; s++) {
+            const px = x0 + (x - x0) * s / steps, py = y0 + (y - y0) * s / steps;
+            if (py < r.top - tall - 12 || py > r.top + 16 || px < r.left - OVER - 14 || px > r.right + OVER + 14) continue;
+            bins = bins || (sw[id] = Array(BINS).fill(0));
+            for (let i = 0; i < BINS; i++) {
+              const dist = Math.abs(r.left - OVER + (i + 0.5) * W / BINS - px), reach = Math.max(13, W / BINS); // always at least one piece wide
+              if (dist > reach + 9) continue;
+              const want = amt * (dist <= reach ? 1 : 1 - (dist - reach) / 9);
+              if (want > bins[i] + 0.004) { sum += (want - bins[i]) / amt; n++; bins[i] = want; }
+            }
+          }
+          if (!n) continue;
+          took = true;
+          flurry(Math.max(r.left, Math.min(r.right, x)), r.top - tall * 0.4, x - x0, Math.min(6, 1 + sum * W / BINS * tall / 40));
+        }
+        if (!took) return;
+        broom.last = Date.now();
+        if (!broom.drawQ) broom.drawQ = requestAnimationFrame(() => {
+          if (!broom) return;
+          broom.drawQ = 0;
+          drawCaps();
+          if (!snowLeft()) setTimeout(() => { if (broom && !snowLeft()) broomOff(); }, 700);
+        });
+      }
+      // Powder off the bristles: thrown the way the broom goes, then it falls.
+      let flecks = 0;
+      function flurry(x, y, dx, count) {
+        if (calm() || document.hidden) return;
+        for (let i = 0; i < count && flecks < 90; i++) {
+          const size = 1.5 + Math.random() * 3.5;
+          const el = c.el('i', { className: 'pbn-fleck' });
+          el.style.cssText = 'left:' + (x + (Math.random() - 0.5) * 26) + 'px;top:' + (y + (Math.random() - 0.5) * 8) + 'px;width:' + size + 'px;height:' + size + 'px';
+          document.body.append(el);
+          flecks++;
+          const vx = Math.max(-70, Math.min(70, dx * 2.2)) * (0.4 + Math.random()) + (Math.random() - 0.5) * 34, up = 6 + Math.random() * 20, fall = 50 + Math.random() * 90;
+          const a = el.animate([
+            { transform: 'translate(0,0)', opacity: 1, easing: 'cubic-bezier(.2,.7,.5,1)' },
+            { transform: 'translate(' + vx * 0.55 + 'px,' + -up + 'px)', opacity: 1, offset: 0.3, easing: 'cubic-bezier(.5,0,.9,.6)' },
+            { transform: 'translate(' + vx + 'px,' + fall + 'px)', opacity: 0 },
+          ], { duration: 650 + Math.random() * 600 });
+          a.onfinish = a.oncancel = () => { el.remove(); flecks--; };
+        }
       }
       let capPreviewT = null;
       function capsPreview() {
         clearTimeout(capPreviewT);
+        broomOff();
+        sweptPreview = {};
         capForce = 1; drawCaps();
-        capPreviewT = setTimeout(() => { capForce = 0; drawCaps(); }, 8000);
+        const end = () => {
+          if (broom) { capPreviewT = setTimeout(end, 2000); return; } // still sweeping
+          capForce = 0; drawCaps();
+        };
+        capPreviewT = setTimeout(end, 15000);
       }
 
       touchesApi = { bat, flinch, bleed, dawnPreview, burn, weatherPreview, capsPreview };
@@ -5780,6 +5981,13 @@
         .pbn-wx-img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
         .pbn-caps { position: fixed; inset: 0; z-index: 1900; pointer-events: none; overflow: hidden; }
         .pbn-caps svg { position: absolute; overflow: visible; filter: drop-shadow(0 1px 1px #0009); }
+        .pbn-broom-btn { position: fixed; z-index: 1901; width: 30px; height: 30px; padding: 1px 2px; border: 0; background: none; cursor: pointer; opacity: .55; transition: opacity .2s; }
+        .pbn-broom-btn svg { display: block; filter: drop-shadow(0 1px 1px #000a); }
+        .pbn-broom-btn:hover, .pbn-broom-btn:focus-visible { opacity: 1; }
+        .pbn-broom-btn--out, .pbn-broom-btn--out:hover { opacity: .25; }
+        .pbn-broom { position: fixed; left: 0; top: 0; z-index: 2400; pointer-events: none; }
+        .pbn-broom svg { display: block; transform-origin: 80% 15%; transition: transform .14s ease-out; filter: drop-shadow(0 2px 2px #0008); }
+        .pbn-fleck { position: fixed; z-index: 2399; pointer-events: none; border-radius: 50%; background: #f4f8ff; box-shadow: 0 0 2px #dfe9ff; }
         html[data-pbn-wx] .pbn-header { background: linear-gradient(#12101aa8, #1a1420a8) !important; }
         html[data-pbn-wx] .pbn-footer { background: #0c090d9e !important; }
         .pbn-dawn {
@@ -5805,7 +6013,9 @@
         clearInterval(capTimer); clearTimeout(capPreviewT); capForce = 0;
         window.removeEventListener('resize', drawCaps);
         if (CAPS) capsSave();
+        broomOff();
         capLayer?.remove(); capLayer = null;
+        placeBroom();
       });
     },
   });
