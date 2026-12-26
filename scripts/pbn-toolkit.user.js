@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.34.0
+// @version      1.34.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.34.0';
+  const TK_VERSION = '1.34.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5810,26 +5810,20 @@
       // ---- The broom. A small one stands in the snow on the room picture (or
       // the next panel there is). Click it and it follows the pointer, brushing
       // snow off wherever it passes; the page works as usual meanwhile, and the
-      // real cursor stays. Click it again or press Escape to put it back; it
-      // also goes back once all is clean, or after a while without sweeping.
-      // Swept spots fill up again while it keeps snowing.
+      // real cursor stays. Click its spot again or press Escape to put it back;
+      // it never goes by itself while there is snow tonight, even with every
+      // panel clean. Swept spots fill up again while it keeps snowing.
       const BROOM_AT = ['image', 'map', 'chat'];
-      const BROOM_REST = 30000; // put away after this long without touching snow
       const BROOM_SVG = '<path d="M31 3 L17.5 21.5" stroke="#8a5a2c" stroke-width="2.6" stroke-linecap="round"/><path d="M31 3 L17.5 21.5" stroke="#c08a4e" stroke-width="1" stroke-linecap="round"/>'
         + '<path d="M14.5 18.8 L20.6 23.2 L16.6 33 Q9 35.5 2.6 28.6 Z" fill="#d6a94c"/><path d="M15.6 21.5 L6.4 30.4 M17.2 22.6 L11 32.6 M18.8 23.4 L15.2 33" stroke="#94692a" stroke-width="1" fill="none"/>'
         + '<path d="M13.9 18.2 L21.2 23.5" stroke="#8d1f24" stroke-width="3" stroke-linecap="round"/>';
-      let broomBtn = null, broom = null; // broom: { el, x, y, seen, last, drawQ } while in hand
+      let broomBtn = null, broom = null; // broom: { el, x, y, seen, drawQ } while in hand
       const capBoxes = () => CAP_SPOTS.map(([id, sel, maxH]) => {
         const t = capLayer?.querySelector('[data-cap="' + id + '"]') && document.querySelector(sel);
         return t ? { id, maxH, r: t.getBoundingClientRect() } : null;
       }).filter(Boolean);
-      // Is there anything worth sweeping? Compared in snow, not in shape, so a dusting (barely drawn yet) does not count.
-      function snowLeft() {
-        const amt = capAmount(), sw = sweptNow();
-        return !!capLayer && capBoxes().some(({ id }) => (sw[id] ? amt - Math.min(...sw[id]) : amt) >= 0.15);
-      }
       function placeBroom() {
-        const spots = CAPS && capLayer && (broom || snowLeft()) ? capBoxes() : [];
+        const spots = CAPS && capLayer && (broom || capAmount() >= 0.15) ? capBoxes() : [];
         const at = BROOM_AT.map(id => spots.find(b => b.id === id)).find(Boolean);
         if (!at) { broomBtn?.remove(); broomBtn = null; return; }
         if (!broomBtn) {
@@ -5850,7 +5844,7 @@
         el.setAttribute('aria-hidden', 'true');
         el.append(svg('0 0 34 36', 44, 47, BROOM_SVG));
         document.body.append(el);
-        broom = { el, x: null, y: null, seen: Date.now(), last: Date.now(), drawQ: 0, rest: setInterval(() => { if (Date.now() - broom.last > BROOM_REST) broomOff(); }, 2000) };
+        broom = { el, x: null, y: null, seen: Date.now(), drawQ: 0 };
         window.addEventListener('pointermove', onSweep, { passive: true });
         window.addEventListener('pointerdown', onSweep, { passive: true });
         window.addEventListener('keydown', onBroomKey, true);
@@ -5859,9 +5853,9 @@
       }
       function broomOff() {
         if (!broom) return;
-        const { el, rest, drawQ } = broom;
+        const { el, drawQ } = broom;
         broom = null;
-        clearInterval(rest); cancelAnimationFrame(drawQ);
+        cancelAnimationFrame(drawQ);
         window.removeEventListener('pointermove', onSweep);
         window.removeEventListener('pointerdown', onSweep);
         window.removeEventListener('keydown', onBroomKey, true);
@@ -5909,12 +5903,10 @@
           flurry(Math.max(r.left, Math.min(r.right, x)), r.top - tall * 0.4, x - x0, Math.min(6, 1 + sum * W / BINS * tall / 40));
         }
         if (!took) return;
-        broom.last = Date.now();
         if (!broom.drawQ) broom.drawQ = requestAnimationFrame(() => {
           if (!broom) return;
           broom.drawQ = 0;
           drawCaps();
-          if (!snowLeft()) setTimeout(() => { if (broom && !snowLeft()) broomOff(); }, 700);
         });
       }
       // Powder off the bristles: thrown the way the broom goes, then it falls.
