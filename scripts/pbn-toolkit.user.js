@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.34.2
+// @version      1.35.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.34.2';
+  const TK_VERSION = '1.35.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5141,6 +5141,343 @@
   });
 
   // ==========================================================================
+  // MODULE: Word Highlights
+  // ==========================================================================
+
+  let wordsApi = null;
+
+  defineModule({
+    id: 'words',
+    name: 'Word Highlights',
+    description: 'Marks words you choose, like garlic or cross, the way the game marks your name, but in a colour of your own.',
+    note: 'Open it with Word highlights in the toolkit\'s part of the Settings tab. Words can be for one character or all of them.',
+    settings: [
+      { key: 'row', label: 'Tint the whole message too', type: 'toggle', default: true },
+    ],
+    actions: [{ label: 'Choose words…', run: () => wordsApi?.open() }],
+    start(c) {
+      const KEY = 'pbn-word-highlights'; // [{ id, words: 'garlic, cross*', color, char: '' (all) or a name }]
+      const TINT = opt('words', 'row', true);
+      const CHAT = '.chat-container', ROW = '[role="article"]';
+      // name -> [label, word colour, message tint]. Not gold or red: those are the game's own.
+      const COLORS = {
+        teal: ['Teal', '#7fe8d6', '#14857a'], green: ['Green', '#a8e67c', '#43801f'], blue: ['Blue', '#93c8ff', '#2460a8'],
+        violet: ['Violet', '#d4b0ff', '#6236a8'], pink: ['Pink', '#ffa6d0', '#a32868'], white: ['White', '#ffffff', '#6d7a8c'],
+      };
+      const load = () => {
+        try {
+          const v = JSON.parse(localStorage.getItem(KEY) || '[]');
+          return (Array.isArray(v) ? v : []).filter(e => e && typeof e.words === 'string')
+            .map(e => ({ id: String(e.id || ''), words: e.words, color: COLORS[e.color] ? e.color : 'teal', char: typeof e.char === 'string' ? e.char : '' }));
+        } catch (e) { return []; }
+      };
+      let entries = load();
+
+      // ---- Matching: whole words like the game's name highlight, any case.
+      // * stands for more letters ("cross*": cross, crosses, crossing).
+      const L = '\\p{L}\\p{N}\\p{M}';
+      const splitWords = s => s.split(',').map(w => w.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const usable = w => (w.match(/[\p{L}\p{N}]/gu) || []).length >= 2; // a lone * or letter would mark half the chat
+      function reOf(entry) {
+        const words = splitWords(entry.words).filter(usable).sort((a, b) => b.length - a.length);
+        if (!words.length) return null;
+        const src = words.map(w => w.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+').replace(/['’]/g, "['’]").replace(/\*+/g, `[${L}'’-]*`)).join('|');
+        try { return new RegExp(`(?<![${L}])(?:${src})(?![${L}])`, 'giu'); } catch (e) { return null; }
+      }
+      let me = null, active = []; // active: [{ id, color, re }] for this character
+      function compile() {
+        active = entries.filter(e => !e.char || e.char === me).map(e => ({ id: e.id, color: e.color, re: reOf(e) })).filter(e => e.re);
+      }
+
+      // Who's speaking doesn't count, only what is said and done: a Mr. Cross
+      // would light up every line. The toolkit's own bits don't either.
+      const SKIP = '[class*="chat-name"], .emote-from, .whisper-from, .pbn-dos-stub, button';
+      function hitsIn(root) {
+        if (!active.length) return [];
+        const nodes = [];
+        let text = '';
+        const walk = n => {
+          if (n.nodeType === 3) { nodes.push([n, text.length]); text += n.nodeValue; return; }
+          if (n.nodeType !== 1) return;
+          if (n !== root && n.matches(SKIP)) { text += '\n'; return; }
+          const block = /^(BR|P|DIV|LI)$/.test(n.nodeName);
+          if (block) text += '\n';
+          n.childNodes.forEach(walk);
+          if (block) text += '\n';
+        };
+        walk(root);
+        const at = (pos, end) => { // the text node at a place in the joined text
+          for (let i = nodes.length - 1; i >= 0; i--) if (end ? nodes[i][1] < pos : nodes[i][1] <= pos) return [nodes[i][0], Math.min(pos - nodes[i][1], nodes[i][0].length)];
+          return null;
+        };
+        const out = [];
+        for (const a of active) for (const m of text.matchAll(a.re)) {
+          const s = at(m.index, false), e = at(m.index + m[0].length, true);
+          if (!s || !e) continue;
+          const range = document.createRange();
+          range.setStart(...s); range.setEnd(...e);
+          out.push({ id: a.id, color: a.color, range });
+        }
+        return out;
+      }
+
+      // Your own lines are left out, as with the game's highlight. The rows on
+      // screen are the open tab's messages in order, which say if they're yours.
+      function ownRows() {
+        const own = new Set();
+        try {
+          const list = c.findPlayInstance()?.proxy?.activeMessages;
+          const rows = document.querySelectorAll(`${CHAT} ${ROW}`);
+          if (Array.isArray(list) && list.length === rows.length) list.forEach((m, i) => { if (m?.isSelf === true || m?.from === 'You') own.add(rows[i]); });
+        } catch (e) { /* by the name shown, see isOwn */ }
+        return own;
+      }
+      function isOwn(row, own) {
+        if (own.has(row)) return true;
+        if (/^\s*You\b/.test(row.querySelector('.whisper-from')?.textContent || '')) return true;
+        const who = row.querySelector('[class*="chat-name"]');
+        if (!who) return false;
+        const name = (who.querySelector('.pbn-nm')?.dataset.pbnNmOrig || who.textContent).replace(/\s+/g, ' ').trim();
+        return !!me && name.toLowerCase() === me.toLowerCase() || !!namesApi?.isMe(name);
+      }
+
+      // ---- Showing them. The words are painted with the CSS Custom Highlight
+      // API, like the chat search, so messages stay as the game wrote them.
+      const canPaint = typeof Highlight === 'function' && !!(window.CSS && CSS.highlights);
+      const found = new Map(); // message, look or room description -> its hits
+      function paint() {
+        for (const el of found.keys()) if (!el.isConnected) found.delete(el);
+        if (canPaint) {
+          const by = {};
+          for (const hits of found.values()) for (const h of hits) (by[h.color] ||= []).push(h.range);
+          for (const k of Object.keys(COLORS)) {
+            if (!by[k]) { CSS.highlights.delete('pbn-wh-' + k); continue; }
+            const hl = new Highlight(...by[k]);
+            hl.priority = -1; // the chat search goes on top
+            CSS.highlights.set('pbn-wh-' + k, hl);
+          }
+        }
+        countUi?.();
+      }
+      function scanRow(row, own) {
+        let hits = active.length ? hitsIn(row) : [];
+        if (hits.length && isOwn(row, own)) hits = [];
+        if (hits.length) found.set(row, hits); else found.delete(row);
+        const color = TINT && hits.length ? hits[0].color : '';
+        if ((row.dataset.pbnWh || '') !== color) { if (color) row.dataset.pbnWh = color; else delete row.dataset.pbnWh; }
+      }
+      function scanAll() {
+        const own = ownRows();
+        document.querySelectorAll(`${CHAT} ${ROW}`).forEach(r => scanRow(r, own));
+        others.clear();
+        scanOthers();
+        paint();
+      }
+      // Looks in the dossier and the room description, checked when their text changes.
+      const others = new Map(); // element -> the text last scanned
+      function scanOthers() {
+        let changed = false;
+        for (const el of others.keys()) if (!el.isConnected) { others.delete(el); changed = true; }
+        document.querySelectorAll('#pbn-dossier .pbn-dos__look, .room-description').forEach(el => {
+          const t = el.textContent;
+          if (others.get(el) === t) return;
+          others.set(el, t);
+          const hits = hitsIn(el);
+          if (hits.length) found.set(el, hits); else found.delete(el);
+          changed = true;
+        });
+        return changed;
+      }
+
+      let chat = null, observer = null, timer = null;
+      const dirty = new Set();
+      let queued = 0;
+      function flush() {
+        queued = 0;
+        const own = ownRows();
+        dirty.forEach(r => { if (r.isConnected) scanRow(r, own); });
+        dirty.clear();
+        paint();
+      }
+      function onMutate(ms) {
+        for (const m of ms) {
+          const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+          const row = t?.closest(ROW);
+          if (row) { dirty.add(row); continue; }
+          m.addedNodes.forEach(n => { if (n.nodeType === 1) (n.matches(ROW) ? [n] : n.querySelectorAll(ROW)).forEach(r => dirty.add(r)); });
+        }
+        if (!queued) queued = setTimeout(flush, 40); // after the other modules have had their turn
+      }
+      function tick() {
+        const name = c.getCharName();
+        const cont = document.querySelector(CHAT);
+        const fresh = cont !== chat;
+        if (fresh) {
+          observer?.disconnect();
+          chat = cont;
+          if (cont) { observer = new MutationObserver(onMutate); observer.observe(cont, { childList: true, subtree: true, characterData: true }); }
+        }
+        if (name && name !== me) { me = name; compile(); scanAll(); } else if (fresh) scanAll(); else if (scanOthers()) paint();
+      }
+      function reread() { entries = load(); compile(); scanAll(); }
+      const onStorage = e => { if (e.key === KEY && !panel) reread(); };
+
+      // ---- The editor. Everything applies while you type.
+      let panel = null, countUi = null;
+      function commit() {
+        try { localStorage.setItem(KEY, JSON.stringify(entries.filter(e => splitWords(e.words).length))); } catch (e) { /* this session only */ }
+        compile();
+        scanAll();
+      }
+      const newEntry = () => {
+        const used = entries.map(e => e.color);
+        return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), words: '', color: Object.keys(COLORS).find(k => !used.includes(k)) || 'teal', char: me || '' };
+      };
+      function open() {
+        if (panel) return;
+        entries = load();
+        if (!entries.some(e => !e.char || e.char === me)) entries.push(newEntry());
+        const list = c.el('div', { className: 'pbn-wh__list' });
+        let later = null;
+        const change = () => { clearTimeout(later); later = setTimeout(commit, 200); };
+        const line = e => {
+          const input = c.el('input', { type: 'text', className: 'pbn-wh__words', value: e.words, placeholder: 'garlic, cross*, holy water', spellcheck: false });
+          input.setAttribute('aria-label', 'Words to highlight, separated by commas');
+          const note = c.el('span', { className: 'pbn-wh__note' });
+          const swatches = c.el('span', { className: 'pbn-wh__colors' });
+          swatches.setAttribute('role', 'radiogroup'); swatches.setAttribute('aria-label', 'Colour');
+          const pick = () => {
+            swatches.childNodes.forEach(b => b.setAttribute('aria-checked', String(b.dataset.color === e.color)));
+            input.style.color = COLORS[e.color][1];
+          };
+          for (const [k, [label, col]] of Object.entries(COLORS)) {
+            const b = c.el('button', { type: 'button', className: 'pbn-wh__color', title: label });
+            b.dataset.color = k; b.style.setProperty('--c', col);
+            b.setAttribute('role', 'radio'); b.setAttribute('aria-label', label);
+            b.addEventListener('click', () => { e.color = k; pick(); change(); });
+            swatches.append(b);
+          }
+          pick();
+          const names = [...new Set([me, e.char].filter(Boolean))];
+          const who = c.el('select', { className: 'pbn-wh__who' }, c.el('option', { value: '', textContent: 'All my characters' }),
+            ...names.map(n => c.el('option', { value: n, textContent: 'Only ' + n })));
+          who.value = e.char;
+          who.setAttribute('aria-label', 'For which character');
+          who.addEventListener('change', () => { e.char = who.value; change(); });
+          const del = c.el('button', { type: 'button', className: 'pbn-wh__del', textContent: '×', title: 'Remove these words' });
+          del.setAttribute('aria-label', 'Remove these words');
+          const row = c.el('div', { className: 'pbn-wh__entry' }, c.el('div', { className: 'pbn-wh__line' }, input, del), c.el('div', { className: 'pbn-wh__line' }, swatches, who, note));
+          del.addEventListener('click', () => { entries = entries.filter(x => x !== e); row.remove(); clearTimeout(later); commit(); });
+          input.addEventListener('input', () => { e.words = input.value; change(); });
+          row._count = () => {
+            const words = splitWords(e.words), bad = words.filter(w => !usable(w));
+            const n = [...found].filter(([el, hits]) => el.matches(ROW) && hits.some(h => h.id === e.id)).length;
+            note.classList.toggle('pbn-wh__note--bad', bad.length > 0);
+            note.textContent = !words.length ? '' : bad.length ? `“${bad[0]}” is too short` : e.char && e.char !== me ? '' : n === 1 ? 'in 1 message now' : `in ${n} messages now`;
+          };
+          return row;
+        };
+        const mine = entries.filter(e => !e.char || e.char === me), rest = entries.filter(e => e.char && e.char !== me);
+        list.append(...mine.map(line));
+        const add = c.el('button', { type: 'button', className: 'pbn-wh__btn', textContent: '+ More words in another colour' });
+        add.addEventListener('click', () => { const e = newEntry(); entries.push(e); const l = line(e); list.append(l); l.querySelector('input').focus(); });
+        const x = c.el('button', { type: 'button', className: 'pbn-wh__x', textContent: '×', title: 'Close (Esc)' });
+        x.setAttribute('aria-label', 'Close');
+        const done = c.el('button', { type: 'button', className: 'pbn-wh__btn pbn-wh__btn--primary', textContent: 'Done' });
+        const restList = c.el('div', { className: 'pbn-wh__list' }, ...rest.map(line));
+        const box = c.el('div', { className: 'pbn-wh__box' },
+          c.el('div', { className: 'pbn-wh__head' }, c.el('span', { className: 'pbn-wh__title', textContent: 'Word highlights' }), x),
+          c.el('div', { className: 'pbn-wh__body' },
+            c.el('p', { className: 'pbn-wh__intro', textContent: 'Words to mark in the chat, in dossiers and in the room description. Separate them with commas.' }),
+            list, add,
+            rest.length ? c.el('details', { className: 'pbn-wh__rest' }, c.el('summary', { textContent: `Other characters (${rest.length})` }), restList) : null,
+            c.el('p', { className: 'pbn-wh__hint' }, 'Whole words only: ', c.el('b', { textContent: 'cross' }), ' leaves crosses and across alone. A ', c.el('b', { textContent: '*' }), ' stands for more letters, so ',
+              c.el('b', { textContent: 'cross*' }), ' finds cross, crosses and crossing. Your own lines are left out.')),
+          c.el('div', { className: 'pbn-wh__foot' }, done));
+        box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Word highlights');
+        panel = c.el('div', { id: 'pbn-wh-panel' }, box);
+        const close = () => {
+          clearTimeout(later);
+          document.removeEventListener('keydown', onKey, true);
+          panel.remove(); panel = null; countUi = null;
+          commit();
+          entries = load();
+        };
+        const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+        x.addEventListener('click', close); done.addEventListener('click', close);
+        panel.addEventListener('mousedown', e => { if (e.target === panel) close(); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(panel);
+        countUi = () => panel?.querySelectorAll('.pbn-wh__entry').forEach(r => r._count());
+        countUi();
+        list.querySelector('input')?.focus();
+      }
+      wordsApi = { open };
+
+      c.addStyle(`
+        ${Object.entries(COLORS).map(([k, [, col, tint]]) => `
+        ::highlight(pbn-wh-${k}) { color: ${col}; background-color: ${col}2e; text-decoration: underline 1px ${col}b8; text-shadow: 0 0 .6px ${col}, 0 0 6px ${col}40; }
+        ${CHAT} [data-pbn-wh="${k}"]:not(.chat-message--mention) {
+          border-left-color: ${col}; background: linear-gradient(90deg, ${tint}4d, ${tint}14 72%); box-shadow: inset 0 0 12px ${tint}1f, 0 0 8px ${col}14;
+        }`).join('')}
+        #pbn-wh-panel {
+          position: fixed; inset: 0; z-index: 2147483400; display: flex; align-items: center; justify-content: center;
+          background: rgba(0,0,0,.6); font: 17px/1.45 Georgia, 'Times New Roman', serif; color: #e8ddd0;
+        }
+        .pbn-wh__box {
+          width: min(640px, 96vw); max-height: 88vh; display: flex; flex-direction: column; box-sizing: border-box;
+          background: #120a0a; border: 1px solid #5a1212; border-radius: 6px; box-shadow: 0 8px 40px #000a;
+        }
+        .pbn-wh__head { display: flex; align-items: baseline; padding: 16px 20px 4px; }
+        .pbn-wh__title { font-family: TMUnicorn, Georgia, serif; font-size: 1.55rem; color: #f3e6cf; }
+        .pbn-wh__x { margin-left: auto; background: none; border: 0; color: #9a8a7a; font-size: 1.5rem; cursor: pointer; }
+        .pbn-wh__x:hover { color: #e8ddd0; }
+        .pbn-wh__body { overflow: auto; padding: 0 20px 12px; }
+        .pbn-wh__intro { margin: 4px 0 12px; color: #c4b49a; }
+        .pbn-wh__hint { margin: 16px 0 0; color: #9a8a7a; font-size: 1rem; }
+        .pbn-wh__hint b { color: #c4b49a; }
+        .pbn-wh__list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+        .pbn-wh__entry { padding: 12px; border: 1px solid #5a121299; border-radius: 5px; background: #1a0e0e; }
+        .pbn-wh__line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+        .pbn-wh__line + .pbn-wh__line { margin-top: 10px; }
+        .pbn-wh__words, .pbn-wh__who { background: #0d0707; color: #e8ddd0; border: 1px solid #5a1212; border-radius: 4px; padding: 6px 10px; font: inherit; }
+        .pbn-wh__words { flex: 1 1 200px; min-width: 0; font-size: 1.1rem; }
+        .pbn-wh__who { font-size: 1rem; max-width: 100%; }
+        .pbn-wh__words:focus, .pbn-wh__who:focus { outline: none; border-color: #e0b84a; }
+        .pbn-wh__words::placeholder { color: #9a8a7a; font-style: italic; opacity: .7; }
+        .pbn-wh__del { background: none; border: 0; padding: 0 4px; color: #9a8a7a; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+        .pbn-wh__del:hover, .pbn-wh__del:focus-visible { color: #f0906a; }
+        .pbn-wh__colors { display: inline-flex; gap: 7px; }
+        .pbn-wh__color { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid #120a0a; background: var(--c); cursor: pointer; opacity: .6; }
+        .pbn-wh__color:hover { opacity: 1; }
+        .pbn-wh__color[aria-checked="true"] { opacity: 1; box-shadow: 0 0 0 2px #f3e6cf; }
+        .pbn-wh__color:focus-visible { outline: 2px solid #e0b84a; outline-offset: 3px; }
+        .pbn-wh__note { color: #9a8a7a; font-size: 1rem; font-style: italic; }
+        .pbn-wh__note--bad { color: #f0906a; }
+        .pbn-wh__rest { margin-top: 16px; }
+        .pbn-wh__rest summary { cursor: pointer; color: #c4b49a; margin-bottom: 10px; }
+        .pbn-wh__foot { display: flex; justify-content: flex-end; padding: 12px 20px 16px; border-top: 1px solid #5a1212; }
+        .pbn-wh__btn { padding: 6px 16px; cursor: pointer; background: #1d0f0f; color: #e8ddd0; border: 1px solid #5a1212; border-radius: 4px; font: inherit; font-size: 1.02rem; }
+        .pbn-wh__btn:hover, .pbn-wh__btn:focus-visible { border-color: #e0b84a; color: #f3e6cf; outline: none; }
+        .pbn-wh__btn--primary { background: #9e2b2b; border-color: #9e2b2b; color: #f3e6cf; }
+      `);
+
+      c.onRoute(c.isPlay, () => {
+        me = null;
+        reread();
+        tick();
+        timer = setInterval(tick, 500);
+        window.addEventListener('storage', onStorage);
+      }, () => {
+        clearInterval(timer); clearTimeout(queued); queued = 0;
+        observer?.disconnect(); observer = null; chat = null;
+        dirty.clear(); others.clear(); found.clear(); paint();
+        window.removeEventListener('storage', onStorage);
+      });
+    },
+  });
+
+  // ==========================================================================
   // MODULE: Night Touches
   // ==========================================================================
 
@@ -8119,6 +8456,7 @@
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const IMPORT_SHAPES = {
     [SETTINGS_KEY]: v => isObj(v),
+    'pbn-word-highlights': v => Array.isArray(v) && v.every(e => isObj(e) && typeof e.words === 'string'),
     'pbn-hide-rules': v => Array.isArray(v) && v.every(x => typeof x === 'string'),
     'pbn-roll-log': v => isObj(v) && Object.values(v).every(book => isObj(book) && Object.values(book).every(e =>
       isObj(e) && ['pool', 'diff', 'n', 'dice', 'ones', 'tens', 'sux', 'botches', 'fails'].every(f => Number.isInteger(e[f]) && e[f] >= 0) &&
@@ -8199,6 +8537,7 @@
         b.textContent = shotLabel();
       }));
     }
+    if (status.words === 'on' && wordsApi) row.append(btn('Word highlights', 'Words to mark in the chat, like garlic or cross', () => wordsApi.open()));
     if (status['roll-log'] === 'on' && rollLogApi) row.append(btn('Roll log', 'Statistics of your rolls for this character', () => rollLogApi.open()));
     if (status.reminders === 'on' && remindersApi) row.append(btn('Reminders', 'Reminders for any of your characters, in your time or game time', () => remindersApi.open()));
     if (status.timers === 'on' && timersApi) row.append(btn('Timers & stats', 'Next income, XP tracker, learning, blood bonds; playtime per character', () => timersApi.open()));

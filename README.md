@@ -31,6 +31,7 @@ account or server.
   - [The name editor](#the-name-editor)
   - [Screenshot mode](#screenshot-mode)
 - [Who's Here (toolkit only)](#whos-here-toolkit-only)
+- [Word Highlights (toolkit only)](#word-highlights-toolkit-only)
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
 - [Ambiance Mix (toolkit only)](#ambiance-mix-toolkit-only)
 - [Type Anywhere (toolkit only, off by default)](#type-anywhere-toolkit-only-off-by-default)
@@ -454,6 +455,30 @@ puts the people in it:
 
 A new desc or name counts as someone leaving and someone else arriving, as it
 would for your character.
+
+---
+
+## Word Highlights (toolkit only)
+
+The game marks your name in the chat. Word Highlights does the same for words
+you choose, in another colour: *garlic* or *cross* for a flaw, a nickname, your
+haven's street.
+
+- In-game **Settings** tab → **Word highlights**. Separate words with commas;
+  they're marked while you type.
+- Six colours, so different lists stay apart. Each list is for one character or
+  all of them.
+- It looks at what others say and do, `/look` results, dossiers and the room
+  description. Your own lines and people's names in front of a line are left
+  out.
+- Whole words only, in any case: *cross* leaves *crosses* and *across* alone.
+  A `*` stands for more letters, so `cross*` finds *cross*, *crosses* and
+  *crossing*.
+- The whole message gets a tint too; the panel can switch that off. A message
+  that mentions your name keeps the game's colour.
+
+Your lists are part of Export. The words themselves need a current browser
+(Firefox 140 or newer); older ones only get the tint.
 
 ---
 
