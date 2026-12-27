@@ -250,6 +250,8 @@ real time isn't known. Save Log doesn't copy these stamps; it has its own.
 - **Walk / Look / Search** above the compass: in Look or Search mode a
   direction sends `/look <direction>` or `/search <direction>` instead of
   walking. It goes back to Walk on reload.
+- **The dot in the middle** always sends a plain `/look`, in every mode
+  (toolkit only).
 - **↑ Up / ↓ Down** sits right under the compass and is always there (the
   game's own buttons vanish when there's no vertical exit). In Walk mode a
   missing exit is greyed out, and locked, broken and flight exits keep the

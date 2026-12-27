@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.35.0
+// @version      1.35.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.35.0';
+  const TK_VERSION = '1.35.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -1903,7 +1903,7 @@
   defineModule({
     id: 'compass-tools',
     name: 'Compass Tools',
-    description: 'Room names when you hover the compass, a Walk / Look / Search switch, and Up / Down always on screen.',
+    description: 'Room names when you hover the compass, a Walk / Look / Search switch, a /look in the middle, and Up / Down always on screen.',
     start(c) {
       const DIR = { N: 'north', NE: 'northeast', E: 'east', SE: 'southeast', S: 'south', SW: 'southwest', W: 'west', NW: 'northwest' };
       const MODES = ['walk', 'look', 'search'];
@@ -1923,6 +1923,8 @@
         .pbn-compass-toggle__btn:focus-visible { outline: 2px solid #e0b84a; outline-offset: -2px; }
         .pbn-compass-toggle__btn--active, .pbn-compass-toggle__btn--active:hover { color: #f3e6cf; background: #9e2b2b; }
         .vertical-exits { display: none !important; }
+        .compass .compass__cell.compass__cell--center { cursor: pointer; transition: color .12s; }
+        .compass .compass__cell.compass__cell--center:hover { color: #e0b84a; }
         .pbn-compass-vertical { margin: 6px 0 0; }
         .pbn-compass-toggle__btn:disabled, .pbn-compass-toggle__btn:disabled:hover { color: #b0a489; opacity: .35; cursor: not-allowed; }
         .pbn-compass-vertical .pbn-vx--locked { color: #d4a34b; }
@@ -1936,6 +1938,8 @@
           const m = (btn.getAttribute('aria-label') || '').match(/^Go \w+ to (.+)$/i);
           if (m) btn.title = m[1];
         });
+        const center = compass.querySelector('.compass__cell--center');
+        if (center) center.title = 'Look around';
       }
 
       const setPressed = (b, on) => { b.classList.toggle('pbn-compass-toggle__btn--active', on); b.setAttribute('aria-pressed', String(on)); };
@@ -2019,6 +2023,8 @@
         // click, so a click with no pointerdown just before it sends too.
         // Either way one activation sends one command.
         let viaPointer = null;
+        // The dot in the middle (nothing in the game itself): a plain /look, in every mode.
+        compass.addEventListener('mousedown', e => { if (e.target.closest('.compass__cell--center')) e.preventDefault(); });
         compass.addEventListener('pointerdown', e => {
           if (mode === 'walk') return;
           const cell = e.target.closest('.compass__cell');
@@ -2028,6 +2034,7 @@
           c.sendCommand(`/${mode} ${dir}`);
         }, true);
         compass.addEventListener('click', e => {
+          if (e.target.closest('.compass__cell--center')) { e.preventDefault(); e.stopPropagation(); c.sendCommand('/look'); return; }
           if (mode === 'walk') return;
           const cell = e.target.closest('.compass__cell');
           if (!cell) return;
