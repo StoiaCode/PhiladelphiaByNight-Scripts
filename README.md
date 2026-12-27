@@ -49,7 +49,12 @@ A userscript manager:
 
 - [**Violentmonkey**](https://violentmonkey.github.io/) (recommended, free, open source)
 - [**Tampermonkey**](https://www.tampermonkey.net/)
-- Greasemonkey (Firefox) should work too
+
+**Greasemonkey isn't supported.** It keeps scripts away from the game's own
+data, so features like [Who's Here](#whos-here-toolkit-only) and the weather
+don't work there. On Firefox, use one of the two above. Your settings, names
+and presets stay when you switch; just remove the scripts from Greasemonkey so
+they don't run twice.
 
 ## Installation
 

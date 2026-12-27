@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.34.1
+// @version      1.34.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.34.1';
+  const TK_VERSION = '1.34.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4998,13 +4998,14 @@
       function tick() {
         const bar = document.querySelector(BAR);
         if (!bar) return;
-        if (!box) build();
-        if (box.parentElement !== bar) bar.append(box);
         // Right after a reload the room can be known before your character
         // is; drawing then would list you for a moment.
         if (!c.findPlayInstance()?.proxy?.character?.name) return;
         const r = c.roomPeople();
         if (!r) return;
+        // Only now that there's a list to show: no blank button if it can't be read.
+        if (!box) build();
+        if (box.parentElement !== bar) bar.append(box);
         const now = Date.now();
         // Walking in (or loading the page): whoever is already there isn't news.
         const quiet = r.room !== room;
@@ -7848,6 +7849,14 @@
       border: 1px solid #e0b84a66; border-radius: 4px; background: #e0b84a14; color: #e0b84a; font-size: .95rem;
     }
     .pbn-tk__dirty--on { display: flex; }
+    .pbn-tk-blocked { margin: 0 24px 10px; padding: 10px 14px; border: 1px solid #e0b84a66; border-radius: 4px; background: #e0b84a14; color: #e8ddd0; font-size: 1.05rem; line-height: 1.45; }
+    .pbn-tk-blocked b, .pbn-tk-blocked a { color: #e0b84a; }
+    .pbn-tk-blocked a { text-decoration: underline; }
+    .pbn-tk-blocked--float {
+      position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 9500; box-sizing: border-box; width: min(660px, calc(100vw - 24px)); margin: 0;
+      display: flex; align-items: center; gap: 16px; background: #120a0af7; border-color: #e0b84a; box-shadow: 0 6px 24px #000c; font-family: Georgia, 'Times New Roman', serif; font-size: 1.1rem;
+    }
+    .pbn-tk-blocked--float .pbn-tk-btn { flex: none; font-size: 1.05rem; }
     .pbn-tk__body { overflow-y: auto; padding: 0 24px; }
     .pbn-tk-mod { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; padding: 14px 0; border-top: 1px solid #5a121266; }
     .pbn-tk-mod__name { font-size: 1.1rem; color: #f3e6cf; }
@@ -7915,6 +7924,54 @@
       default:
         return ['On after the next reload.', ''];
     }
+  }
+
+  // ---- Can the toolkit read the game's data at all? Greasemonkey 4 runs every
+  // script in a sandbox, where what the page's own code puts on its elements
+  // (Vue's _vnode, which findPlayInstance starts from) can't be seen. Checked
+  // by looking, not by the manager's name, so there's no notice if it works.
+  // Said once on the play page; the panel keeps saying it.
+
+  const BLOCKED_KEY = 'pbn-notice-blocked'; // the reason whose notice was closed
+  const BLOCKED_AFTER = 10000; // the game is on screen this long and still unreadable
+  let blockedSince = 0, blocked = null, blockedNote = null; // blocked: null | 'greasemonkey' | 'sandbox' | 'unknown'
+
+  function checkBlocked() {
+    const app = document.querySelector('#q-app');
+    if (!app?.childElementCount || app._vnode) { blockedSince = 0; if (app?._vnode) blocked = null; }
+    else if (!blockedSince) blockedSince = Date.now();
+    else if (!blocked && Date.now() - blockedSince >= BLOCKED_AFTER) {
+      let manager = '';
+      try { manager = String(GM.info.scriptHandler || ''); } catch (e) { /* not offered */ }
+      blocked = /^greasemonkey$/i.test(manager) ? 'greasemonkey' : window.wrappedJSObject ? 'sandbox' : 'unknown';
+      LOG("can't read the game's data (" + blocked + ')');
+    }
+    let closed = null;
+    try { closed = localStorage.getItem(BLOCKED_KEY); } catch (e) { /* show it */ }
+    if (!blocked || !isPlay() || closed === blocked) { blockedNote?.remove(); blockedNote = null; return; }
+    if (blockedNote) return;
+    const ok = el('button', { type: 'button', className: 'pbn-tk-btn', textContent: 'Got it' });
+    ok.addEventListener('click', () => {
+      try { localStorage.setItem(BLOCKED_KEY, blocked); } catch (e) { /* comes back after a reload */ }
+      blockedNote?.remove(); blockedNote = null;
+      clearInterval(blockedTimer);
+    });
+    blockedNote = el('div', { className: 'pbn-tk-blocked pbn-tk-blocked--float' }, blockedText(), ok);
+    blockedNote.setAttribute('role', 'status');
+    document.body.append(blockedNote);
+  }
+  let blockedTimer = null;
+
+  function blockedText() {
+    const what = "so Who's Here, the weather and other features that need it won't work.";
+    if (blocked === 'unknown') {
+      return el('div', {}, el('b', { textContent: "PbN Toolkit can't read the game's data" }), ', ' + what + ' Try reloading the page. If that changes nothing, the game may have been updated and the toolkit needs an update too.');
+    }
+    return el('div', {},
+      el('b', { textContent: blocked === 'greasemonkey' ? "PbN Toolkit doesn't support Greasemonkey." : "Your userscript manager isn't supported by PbN Toolkit." }),
+      " It keeps scripts away from the game's data, " + what + ' Install the toolkit in ',
+      el('a', { href: 'https://violentmonkey.github.io/', target: '_blank', rel: 'noopener', textContent: 'Violentmonkey' }),
+      ' instead and remove it here. Your settings, names and presets stay.');
   }
 
   function openPanel() {
@@ -8016,6 +8073,7 @@
         el('span', { className: 'pbn-tk__title', textContent: 'PbN Toolkit' }),
         el('span', { className: 'pbn-tk__version', textContent: `v${TK_VERSION}` }), x),
       el('div', { className: 'pbn-tk__intro', textContent: 'Turn features on or off and change how they work. Everything is saved in this browser.' }),
+      blocked ? el('div', { className: 'pbn-tk-blocked' }, blockedText()) : null,
       dirtyBar, body,
       el('div', { className: 'pbn-tk__foot' },
         el('span', { className: 'pbn-tk__foot-note', textContent: 'Back up your toolkit data, or move it to another browser.' }),
@@ -8178,6 +8236,7 @@
 
     new MutationObserver(ensureSettingsSection).observe(document.body, { childList: true, subtree: true });
     ensureSettingsSection();
+    blockedTimer = setInterval(checkBlocked, 2000);
     document.addEventListener('keydown', e => {
       if (e.altKey && e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); openPanel(); }
     });
