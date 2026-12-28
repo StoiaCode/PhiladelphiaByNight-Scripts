@@ -33,6 +33,7 @@ account or server.
 - [Who's Here (toolkit only)](#whos-here-toolkit-only)
 - [Word Highlights (toolkit only)](#word-highlights-toolkit-only)
 - [Night Touches (toolkit only)](#night-touches-toolkit-only)
+- [Moon Phase (toolkit only)](#moon-phase-toolkit-only)
 - [Ambiance Mix (toolkit only)](#ambiance-mix-toolkit-only)
 - [Type Anywhere (toolkit only, off by default)](#type-anywhere-toolkit-only-off-by-default)
 - [Retainer Line (toolkit only)](#retainer-line-toolkit-only)
@@ -509,6 +510,22 @@ Small things, for the atmosphere:
 Each has a switch in the panel, and the faint ▸ at its end shows it. The roll
 effects need the [Roll Log](#roll-log-toolkit-only). With "reduce motion" set
 in your system, only the dawn glow shows.
+
+---
+
+## Moon Phase (toolkit only)
+
+The game follows the real moon, which matters for the Lunacy flaw and a few
+powers, but doesn't show it while you play. A small moon now sits next to the
+weather in the room panel, indoors too:
+
+- Hover it for the phase and the days to the next new and full moon.
+- Click it for the dates.
+- **Ask the game** in there shows the phase the game itself gives on its
+  homepage. It's only asked when you click.
+
+The phase is worked out from the date, so around a change it can be a day off
+from the game's. If it has to be exact, ask the game.
 
 ---
 

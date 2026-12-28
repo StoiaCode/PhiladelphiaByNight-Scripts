@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.35.1
+// @version      1.36.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.35.1';
+  const TK_VERSION = '1.36.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6354,6 +6354,116 @@
         capLayer?.remove(); capLayer = null;
         placeBroom();
       });
+    },
+  });
+
+  // ==========================================================================
+  // MODULE: Moon Phase
+  // ==========================================================================
+
+  defineModule({
+    id: 'moon',
+    name: 'Moon Phase',
+    description: 'A small moon in the room panel, next to the weather. Hover it for the phase, click it for the next new and full moon.',
+    note: 'Worked out from the date, since the game follows the real moon but doesn\'t show it while you play. Around a change it can be a day off; "Ask the game" in the moon\'s window checks.',
+    start(c) {
+      const DAY = 86400000, SYNODIC = 29.530588853 * DAY;
+      const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14); // a known new moon to count from
+      const NAMES = ['New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon', 'Waning Gibbous', 'Last Quarter', 'Waning Crescent'];
+      // How far through the cycle: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter.
+      const cycle = (t = Date.now()) => ((t - NEW_MOON) % SYNODIC + SYNODIC) % SYNODIC / SYNODIC;
+      const nameOf = a => NAMES[Math.round(a * 8) % 8];
+      const lit = a => Math.round((1 - Math.cos(2 * Math.PI * a)) / 2 * 100);
+      const until = (target, now) => ((target - cycle(now)) % 1 + 1) % 1 * SYNODIC;
+      const dayText = ms => { const d = Math.round(ms / DAY); return d < 1 ? 'today' : d === 1 ? 'in 1 day' : `in ${d} days`; };
+
+      // The moon as seen from Philadelphia: the lit side is on the right while it grows.
+      function moonSvg(a, size) {
+        const wax = a < 0.5, k = Math.cos(2 * Math.PI * a), rx = Math.abs(k * 10).toFixed(2);
+        const sweep = k > 0 ? 0 : 1; // crescent: the edge of the light curves the same way as the rim
+        const box = c.el('span', { className: 'pbn-moon__pic' });
+        box.innerHTML = `<svg viewBox="-12 -12 24 24" width="${size}" height="${size}" aria-hidden="true"><circle r="10" fill="#2b2424" stroke="#6b5f52" stroke-width="1"/>`
+          + `<path d="M0 -10 A10 10 0 0 1 0 10 A${rx} 10 0 0 ${sweep} 0 -10 Z" fill="#efe6cf"${wax ? '' : ' transform="scale(-1 1)"'}/></svg>`;
+        return box;
+      }
+
+      function buildMenu() {
+        const now = Date.now(), a = cycle(now);
+        const menu = c.el('div', { className: 'pbn-tk-menu pbn-moon-menu' });
+        menu.setAttribute('role', 'dialog');
+        menu.setAttribute('aria-label', 'Moon phase');
+        const next = [['New Moon', 0], ['First Quarter', 0.25], ['Full Moon', 0.5], ['Last Quarter', 0.75]]
+          .map(([name, at]) => ({ name, ms: until(at, now) })).sort((x, y) => x.ms - y.ms);
+        const ask = c.el('button', { type: 'button', className: 'pbn-tk-btn', textContent: 'Ask the game', title: 'Reads the phase the game shows on its homepage' });
+        const says = c.el('div', { className: 'pbn-moon-menu__says' });
+        says.setAttribute('aria-live', 'polite');
+        // The homepage's public summary. Only ever read on this click.
+        ask.addEventListener('click', async () => {
+          ask.disabled = true;
+          says.textContent = 'Asking…';
+          let label = '';
+          try {
+            const r = await fetch('/api/public/night', { headers: { Accept: 'application/json' }, credentials: 'omit' });
+            if (r.ok) label = String((await r.json())?.moon?.label || '').slice(0, 40);
+          } catch (e) { /* said below */ }
+          ask.disabled = false;
+          says.replaceChildren(...(label ? ['The game says: ', c.el('b', { textContent: label })] : ["The game didn't answer. Try again later."]));
+        });
+        menu.append(
+          c.el('div', { className: 'pbn-moon-menu__now' }, moonSvg(a, 46),
+            c.el('div', {}, c.el('div', { className: 'pbn-moon-menu__name', textContent: nameOf(a) }), c.el('div', { className: 'pbn-moon-menu__lit', textContent: lit(a) + '% lit' }))),
+          c.el('table', { className: 'pbn-moon-menu__next' }, c.el('tbody', {}, ...next.map(n => c.el('tr', { className: /New|Full/.test(n.name) ? 'pbn-moon-menu__main' : '' },
+            c.el('td', { textContent: n.name }), c.el('td', { textContent: new Date(now + n.ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) }), c.el('td', { textContent: dayText(n.ms) }))))),
+          c.el('div', { className: 'pbn-moon-menu__note', textContent: 'Worked out from the date. The game may change phase a day earlier or later.' }),
+          c.el('div', { className: 'pbn-moon-menu__ask' }, ask, says));
+        return menu;
+      }
+
+      let btn = null, drawn = '';
+      function sync() {
+        const row = document.querySelector('.weather-time-row');
+        if (!row) return;
+        if (!btn) {
+          btn = c.el('button', { type: 'button', className: 'pbn-moon' });
+          btn.setAttribute('aria-haspopup', 'dialog');
+          btn.addEventListener('mousedown', e => e.preventDefault()); // the command box keeps the focus
+          btn.addEventListener('click', () => c.togglePopover(btn, buildMenu, { closeOnScroll: true }));
+        }
+        if (btn.parentElement !== row) row.append(btn);
+        const now = Date.now(), a = cycle(now);
+        const nw = until(0, now), fu = until(0.5, now);
+        const [first, second] = nw < fu ? [['New moon', nw], ['full moon', fu]] : [['Full moon', fu], ['new moon', nw]];
+        const title = `${nameOf(a)}, ${lit(a)}% lit\n${first[0]} ${dayText(first[1])}, ${second[0]} ${dayText(second[1])}`;
+        if (title === drawn) return;
+        drawn = title;
+        btn.title = title;
+        btn.setAttribute('aria-label', 'Moon: ' + nameOf(a));
+        btn.replaceChildren(moonSvg(a, 30));
+      }
+
+      c.addStyle(`
+        .pbn-moon { flex: none; align-self: center; margin-left: auto; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; line-height: 0; }
+        .pbn-moon svg { filter: drop-shadow(0 0 3px #efe6cf40); }
+        .pbn-moon:hover svg, .pbn-moon:focus-visible svg { filter: drop-shadow(0 0 5px #efe6cfa0); }
+        .pbn-moon:focus-visible { outline: 2px solid #e0b84a; }
+        .pbn-moon-menu { min-width: 290px; padding: 14px 16px; color: #c4b49a; font-size: 1.05rem; line-height: 1.45; }
+        .pbn-moon-menu__now { display: flex; align-items: center; gap: 14px; }
+        .pbn-moon-menu__now .pbn-moon__pic { line-height: 0; }
+        .pbn-moon-menu__name { color: #f3e6cf; font-size: 1.3rem; }
+        .pbn-moon-menu__lit { color: #9a8a7a; }
+        .pbn-moon-menu__next { width: 100%; margin: 12px 0 8px; border-collapse: collapse; }
+        .pbn-moon-menu__next td { padding: 4px 0; border-top: 1px solid #5a121266; }
+        .pbn-moon-menu__next td + td { padding-left: 14px; }
+        .pbn-moon-menu__next td:last-child { text-align: right; color: #9a8a7a; }
+        .pbn-moon-menu__main td:not(:last-child) { color: #f3e6cf; }
+        .pbn-moon-menu__note { color: #9a8a7a; font-size: .95rem; font-style: italic; }
+        .pbn-moon-menu__ask { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px; }
+        .pbn-moon-menu__ask .pbn-tk-btn { font-size: 1rem; }
+        .pbn-moon-menu__says b { color: #f3e6cf; font-weight: normal; }
+      `);
+
+      let timer = null;
+      c.onRoute(c.isPlay, () => { sync(); timer = setInterval(sync, 1000); }, () => { clearInterval(timer); btn?.remove(); btn = null; drawn = ''; });
     },
   });
 
