@@ -523,6 +523,16 @@ weather in the room panel, indoors too:
 - Click it for the dates.
 - **Ask the game** in there shows the phase the game itself gives on its
   homepage. It's only asked when you click.
+- For the **Lunacy** flaw, a switch in the panel (off by default) puts the
+  frenzy difficulty under the moon, and in its window when it changes next:
+
+| Phase | Lunacy |
+| --- | --- |
+| New moon | +0 |
+| Waxing or waning crescent | +1 |
+| First or last quarter (half moon) | +2 |
+| Waxing or waning gibbous | +2 |
+| Full moon | +3 |
 
 The phase is worked out from the date, so around a change it can be a day off
 from the game's. If it has to be exact, ask the game.

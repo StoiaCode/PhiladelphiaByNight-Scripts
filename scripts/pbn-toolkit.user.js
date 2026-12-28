@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.36.0
+// @version      1.36.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.36.0';
+  const TK_VERSION = '1.36.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -6366,16 +6366,34 @@
     name: 'Moon Phase',
     description: 'A small moon in the room panel, next to the weather. Hover it for the phase, click it for the next new and full moon.',
     note: 'Worked out from the date, since the game follows the real moon but doesn\'t show it while you play. Around a change it can be a day off; "Ask the game" in the moon\'s window checks.',
+    settings: [
+      { key: 'lunacy', label: 'Show the frenzy difficulty for the Lunacy flaw (+0 to +3)', type: 'toggle', default: false },
+    ],
     start(c) {
+      const LUNACY = opt('moon', 'lunacy', false);
       const DAY = 86400000, SYNODIC = 29.530588853 * DAY;
       const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14); // a known new moon to count from
       const NAMES = ['New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon', 'Waning Gibbous', 'Last Quarter', 'Waning Crescent'];
+      // Lunacy, from the flaw's own text: crescent +1, half and gibbous +2, full
+      // +3. The new moon isn't in it, so nothing is added. Same order as NAMES.
+      const FRENZY = [0, 1, 2, 2, 3, 2, 2, 1];
       // How far through the cycle: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter.
       const cycle = (t = Date.now()) => ((t - NEW_MOON) % SYNODIC + SYNODIC) % SYNODIC / SYNODIC;
-      const nameOf = a => NAMES[Math.round(a * 8) % 8];
+      const indexOf = a => Math.round(a * 8) % 8;
+      const nameOf = a => NAMES[indexOf(a)];
       const lit = a => Math.round((1 - Math.cos(2 * Math.PI * a)) / 2 * 100);
       const until = (target, now) => ((target - cycle(now)) % 1 + 1) % 1 * SYNODIC;
       const dayText = ms => { const d = Math.round(ms / DAY); return d < 1 ? 'today' : d === 1 ? 'in 1 day' : `in ${d} days`; };
+
+      // When the frenzy difficulty changes next, and to what.
+      function nextFrenzy(now) {
+        const from = indexOf(cycle(now));
+        for (let i = 1; i <= 8; i++) {
+          const v = FRENZY[(from + i) % 8];
+          if (v !== FRENZY[from]) return { v, ms: until(((from + i - 0.5) / 8) % 1, now) };
+        }
+        return null;
+      }
 
       // The moon as seen from Philadelphia: the lit side is on the right while it grows.
       function moonSvg(a, size) {
@@ -6385,6 +6403,13 @@
         box.innerHTML = `<svg viewBox="-12 -12 24 24" width="${size}" height="${size}" aria-hidden="true"><circle r="10" fill="#2b2424" stroke="#6b5f52" stroke-width="1"/>`
           + `<path d="M0 -10 A10 10 0 0 1 0 10 A${rx} 10 0 0 ${sweep} 0 -10 Z" fill="#efe6cf"${wax ? '' : ' transform="scale(-1 1)"'}/></svg>`;
         return box;
+      }
+
+      const dateText = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      function lunacyLine(a, now) {
+        const next = nextFrenzy(now);
+        return c.el('div', { className: 'pbn-moon-menu__lunacy' }, 'Lunacy: frenzy difficulty ', c.el('b', { textContent: '+' + FRENZY[indexOf(a)] }),
+          c.el('div', { className: 'pbn-moon-menu__lit', textContent: `+${next.v} from about ${dateText(now + next.ms)}` }));
       }
 
       function buildMenu() {
@@ -6412,8 +6437,9 @@
         menu.append(
           c.el('div', { className: 'pbn-moon-menu__now' }, moonSvg(a, 46),
             c.el('div', {}, c.el('div', { className: 'pbn-moon-menu__name', textContent: nameOf(a) }), c.el('div', { className: 'pbn-moon-menu__lit', textContent: lit(a) + '% lit' }))),
+          LUNACY ? lunacyLine(a, now) : '',
           c.el('table', { className: 'pbn-moon-menu__next' }, c.el('tbody', {}, ...next.map(n => c.el('tr', { className: /New|Full/.test(n.name) ? 'pbn-moon-menu__main' : '' },
-            c.el('td', { textContent: n.name }), c.el('td', { textContent: new Date(now + n.ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) }), c.el('td', { textContent: dayText(n.ms) }))))),
+            c.el('td', { textContent: n.name }), c.el('td', { textContent: dateText(now + n.ms) }), c.el('td', { textContent: dayText(n.ms) }))))),
           c.el('div', { className: 'pbn-moon-menu__note', textContent: 'Worked out from the date. The game may change phase a day earlier or later.' }),
           c.el('div', { className: 'pbn-moon-menu__ask' }, ask, says));
         return menu;
@@ -6433,16 +6459,21 @@
         const now = Date.now(), a = cycle(now);
         const nw = until(0, now), fu = until(0.5, now);
         const [first, second] = nw < fu ? [['New moon', nw], ['full moon', fu]] : [['Full moon', fu], ['new moon', nw]];
-        const title = `${nameOf(a)}, ${lit(a)}% lit\n${first[0]} ${dayText(first[1])}, ${second[0]} ${dayText(second[1])}`;
+        const title = `${nameOf(a)}, ${lit(a)}% lit\n${first[0]} ${dayText(first[1])}, ${second[0]} ${dayText(second[1])}`
+          + (LUNACY ? `\nLunacy: frenzy difficulty +${FRENZY[indexOf(a)]}` : '');
         if (title === drawn) return;
         drawn = title;
         btn.title = title;
-        btn.setAttribute('aria-label', 'Moon: ' + nameOf(a));
-        btn.replaceChildren(moonSvg(a, 30));
+        btn.setAttribute('aria-label', 'Moon: ' + nameOf(a) + (LUNACY ? ', frenzy difficulty +' + FRENZY[indexOf(a)] : ''));
+        btn.replaceChildren(moonSvg(a, 30), ...(LUNACY ? [c.el('span', { className: 'pbn-moon__frenzy', textContent: '+' + FRENZY[indexOf(a)] })] : []));
       }
 
       c.addStyle(`
         .pbn-moon { flex: none; align-self: center; margin-left: auto; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; line-height: 0; }
+        .pbn-moon__frenzy { display: block; margin-top: 3px; color: #f3e6cf; font: 1rem/1.1 Georgia, 'Times New Roman', serif; text-align: center; }
+        .pbn-moon:has(.pbn-moon__frenzy) { border-radius: 6px; }
+        .pbn-moon-menu__lunacy { margin-top: 10px; }
+        .pbn-moon-menu__lunacy b { color: #e0b84a; font-size: 1.2rem; }
         .pbn-moon svg { filter: drop-shadow(0 0 3px #efe6cf40); }
         .pbn-moon:hover svg, .pbn-moon:focus-visible svg { filter: drop-shadow(0 0 5px #efe6cfa0); }
         .pbn-moon:focus-visible { outline: 2px solid #e0b84a; }
