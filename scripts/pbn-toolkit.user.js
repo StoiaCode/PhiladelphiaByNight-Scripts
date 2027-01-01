@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.41.0
+// @version      1.41.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.41.0';
+  const TK_VERSION = '1.41.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2127,7 +2127,9 @@
         ${COL} > .q-tabs { grid-row: 3; }
         ${COL} > .q-separator { grid-row: 4; }
         ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; align-self: start; height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
-        ${COL} > .room-image-wrap .room-image { position: absolute; inset: 0; height: auto !important; }
+        /* The game gives the picture's box the picture's own shape, which would hang it from the top and cut only
+           the bottom off. Filling the frame instead lets its centred crop work. */
+        ${COL} > .room-image-wrap .room-image { position: absolute; inset: 0; height: 100% !important; aspect-ratio: auto !important; }
         ${COL} > .map-zone { grid-column: 2; grid-row: 1; align-self: start; padding: 0 0 6px; border: 0; background: none; }
         ${COL} > .map-zone .map-zone__label { display: none; }
         ${COL} > .map-zone .map-zone__pane:not(:has(.compass)) { display: none; }
