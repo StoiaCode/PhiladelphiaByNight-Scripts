@@ -405,8 +405,9 @@ the arrow makes it a window again. In a browser window narrower than 1024
 pixels it floats either way.
 
 **Pictures.** If a look has a link in it, **Show picture** puts the picture
-above the text. It's fitted to the width, never cropped, and never taller than
-400 pixels (changeable in the panel); click it for full size. Loading a picture
+on the right, under the buttons, and the text runs around it. It takes half the
+width at most, is never cropped, and never taller than 400 pixels (changeable in
+the panel); click it for full size. In a narrow dossier it sits above the text. Loading a picture
 tells the site it's on your IP address and when you looked, so nothing loads by
 itself unless you tick **Always show from …** for that site. If a link isn't a
 picture, no longer works or takes longer than 10 seconds, the dossier says so.

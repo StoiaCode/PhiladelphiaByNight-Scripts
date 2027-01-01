@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.39.2
+// @version      1.40.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.39.2';
+  const TK_VERSION = '1.40.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -5101,8 +5101,8 @@
         const sameTab = !full && P && P.tab === activeTab;
         if (!sameTab) {
           body.textContent = '';
-          P = win._parts = { tab: activeTab, who: c.el('div'), notes: c.el('div', { className: 'pbn-dos__notes' }), look: c.el('div'), html: null };
-          body.append(P.who, P.notes, P.look);
+          P = win._parts = { tab: activeTab, top: c.el('div'), pic: c.el('div'), who: c.el('div'), notes: c.el('div', { className: 'pbn-dos__notes' }), look: c.el('div'), html: null };
+          body.append(P.top, P.pic, P.who, P.notes, P.look); // the picture floats, the rest flows around it
           body.scrollTop = 0;
         }
         // who
@@ -5132,11 +5132,11 @@
         // Labelled, and above the other appearances, so the current one can't be mistaken for an old one.
         const label = text => c.el('span', { className: 'pbn-dos__label', textContent: text });
         const aliases = self ? ['yourself'] : looks.filter(l => keyOf(l) !== keyOf(display) && keyOf(l) !== keyOf(shortDesc));
+        P.top.replaceChildren(c.el('div', { className: 'pbn-dos__top' }, c.el('div', { className: 'pbn-dos__name', textContent: display },
+            here ? c.el('span', { className: 'pbn-dos__here', textContent: 'here', title: 'In the room with you right now' + (keyOf(here.name) !== keyOf(display) ? ', as ' + here.name : '') }) : null),
+            c.el('div', { className: 'pbn-dos__actions' }, lookBtn, whisperBtn, followBtn, colorBtn, self ? null : edit)));
         P.who.textContent = '';
         P.who.append(...[
-          c.el('div', { className: 'pbn-dos__top' }, c.el('div', { className: 'pbn-dos__name', textContent: display },
-            here ? c.el('span', { className: 'pbn-dos__here', textContent: 'here', title: 'In the room with you right now' + (keyOf(here.name) !== keyOf(display) ? ', as ' + here.name : '') }) : null),
-            c.el('div', { className: 'pbn-dos__actions' }, lookBtn, whisperBtn, followBtn, colorBtn, self ? null : edit)),
           self ? c.el('div', { className: 'pbn-dos__alias', textContent: 'yourself' }) : null,
           shortDesc ? c.el('div', { className: 'pbn-dos__alias' }, label(descNow ? 'Now: ' : 'At your last look: '), shortDesc) : null,
           !self && aliases.length ? c.el('div', { className: 'pbn-dos__alias' }, label('Also seen as: '), aliases.join(' · ')) : null,
@@ -5161,6 +5161,7 @@
         const stamp = look ? look.at + '|' + look.as : 'none';
         if (P.html !== stamp) {
           P.html = stamp;
+          P.pic.textContent = '';
           P.look.textContent = '';
           P.look.append(c.el('div', { className: 'pbn-tk-menu__head pbn-dos__lookhead' }, self ? 'Your look' : 'Their look',
             look ? c.el('span', { className: 'pbn-dos__when', textContent: 'seen ' + when(look.at) + (looks.length > 1 ? ' · as ' + look.as : '') }) : null));
@@ -5172,7 +5173,7 @@
             linkify(box);
             censorApi?.apply(box);
             const pic = pictureFor(box);
-            if (pic) P.look.append(pic);
+            if (pic) P.pic.append(pic);
             P.look.append(box);
           }
         }
@@ -5250,6 +5251,9 @@
         .pbn-dos__when { text-transform: none; letter-spacing: 0; font-size: 1.15em; font-style: italic; }
         #pbn-dossier .pbn-tk-menu__item { padding: 6px 0; font-size: 1em; }
         #pbn-dossier .pbn-nm-notes, #pbn-dossier .pbn-nm-notes-edit { margin: 0 0 6px; width: 100%; max-height: none; font-family: inherit; font-size: 1em; }
+        #pbn-dossier .pbn-nm-notes { width: auto; overflow: visible; } /* runs around the picture */
+        #pbn-dossier .pbn-dos__notes > div:has(textarea) { display: flow-root; }
+        #pbn-dossier .pbn-dos__notes .pbn-tk-menu__item { width: auto; }
         #pbn-dossier .pbn-nm-notes-bar { padding: 0 0 6px; }
         /* Docked in the side panel: people and tools share one row. */
         #pbn-dossier.pbn-dos--docked {
@@ -5272,13 +5276,21 @@
         .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) { color: #7a6a5a; opacity: .85; box-shadow: none; }
         .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) .q-tab__indicator { opacity: 0; }
         /* Never wider than the panel, taller than the limit, or blown up; never cropped. */
-        .pbn-dos__pic { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 10px; }
+        /* On the right under the buttons, half the panel at most; below each other where that's too narrow.
+           The line under the picture doesn't count for its width. */
+        .pbn-dos__body { container: pbn-dos / inline-size; }
+        .pbn-dos__pic { display: flow-root; position: relative; margin: 8px 0 10px; background: #120a0a; }
         .pbn-dos__pic:empty { display: none; }
-        .pbn-dos__pic a { flex: 1 0 100%; text-align: center; line-height: 0; }
+        @container pbn-dos (min-width: 430px) {
+          .pbn-dos__pic { float: right; max-width: 50%; box-sizing: border-box; margin: 10px 0 8px; padding-left: 16px; }
+          .pbn-dos__pic:has(img) .pbn-dos__pic-always { width: 0; min-width: 100%; }
+        }
+        .pbn-dos__pic a { display: block; width: fit-content; max-width: 100%; margin: 0 auto 6px; line-height: 0; }
+        .pbn-dos__pic .pbn-dos__btn { margin: 0 12px 6px 0; }
         .pbn-dos__pic img { max-width: 100%; max-height: ${PIC_H}px; width: auto; height: auto; border-radius: 4px; }
         .pbn-dos__pic-always { display: inline-flex; align-items: center; gap: 7px; color: #9a8a7a; font-size: .9em; cursor: pointer; overflow-wrap: anywhere; }
         .pbn-dos__pic-always input { accent-color: #9e2b2b; width: 16px; height: 16px; margin: 0; }
-        .pbn-dos__pic-said { flex: 1 0 100%; box-sizing: border-box; padding: 7px 12px; border-left: 3px solid #e0b84a; background: #e0b84a12; color: #e8d3a8; }
+        .pbn-dos__pic-said { display: block; margin: 0 0 8px; padding: 7px 12px; border-left: 3px solid #e0b84a; background: #e0b84a12; color: #e8d3a8; }
         .pbn-dos__look { overflow-wrap: anywhere; }
         .pbn-dos__look p { margin: 0 0 .7em; }
         .pbn-dos__look strong { font-weight: 600; }
