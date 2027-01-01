@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.38.1
+// @version      1.38.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.38.1';
+  const TK_VERSION = '1.38.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2133,10 +2133,11 @@
         ${COL} .mini-map--darkness { border: 0; background: none; }
         ${COL} .sewer-darkness { min-height: 0; padding: 22px 12px 10px; border-radius: 0 0 8px 8px; background: linear-gradient(#0000, #000c 45%); }
         ${COL} .darkness-text { color: #c4b49a; font-size: .9rem; }
-        ${COL} .compass { width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size; }
+        /* Square, and only as wide as the column when names have to fit. */
+        ${COL} .compass { ${NAMES ? 'width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size;' : 'grid-template: repeat(3, 38px) / repeat(3, 38px);'} }
         ${COL} .compass .compass__cell { width: 100%; height: 100%; font-size: 13px; overflow: hidden; }
         ${COL} .compass .compass__cell--center { font-size: 15px; }
-        ${COL} .pbn-compass-toggle { max-width: none; }
+        ${COL} .pbn-compass-toggle { max-width: ${NAMES ? 'none' : '210px'}; }
         /* A room that the map shows, but no way to it: never named. */
         ${COL} .compass .compass__cell--closed[data-pbn-shut] { background-color: #1d1712; border: 1px dashed #5a4a38; color: #8a7a68; }
         ${NAMES ? `@container pbn-compass (min-width: 225px) {
