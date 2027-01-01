@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.36.1
+// @version      1.37.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.36.1';
+  const TK_VERSION = '1.37.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -3184,6 +3184,8 @@
       { key: 'cards', label: 'Clicking a name opens their dossier (right-click for Look, Whisper, Follow, Colour…)', type: 'toggle', default: true },
       { key: 'autoOpen', label: 'Open the dossier when you /look at someone', type: 'toggle', default: true },
       { key: 'fold', label: 'Fold a /look in the chat down to one line', type: 'toggle', default: true },
+      { key: 'pics', label: 'Offer pictures linked in a look (loaded when you click, or always for sites you allow)', type: 'toggle', default: true },
+      { key: 'picHeight', label: 'Tallest a picture gets (px)', type: 'number', default: 400, min: 100, max: 1500 },
       { key: 'log', label: 'Save Log writes', type: 'select', default: 'game',
         options: [['game', "the names the game shows"], ['mine', 'the names I gave']] },
     ],
@@ -4237,11 +4239,11 @@
       const CARDS = opt('names', 'cards', true);
       const AUTO_OPEN = CARDS && opt('names', 'autoOpen', true);
       const FOLD = CARDS && opt('names', 'fold', true);
-      const DOS_KEY = 'pbn-dossier';         // window: { x, y, w, h, font, size, folded }
+      const DOS_KEY = 'pbn-dossier';         // window: { x, y, w, h, font, size, folded, docked }
       const LOOKS_KEY = 'pbn-dossier-looks'; // { [character]: { [lowercased game text]: { html, sub, at } } }
       const MAX_LOOKS = 200;                 // per character, oldest dropped first
       const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
-      const dos = Object.assign({ x: null, y: 70, w: 560, h: null, font: 'sans', size: 16, folded: false }, loadJSON(DOS_KEY, {}));
+      const dos = Object.assign({ x: null, y: 70, w: 560, h: null, font: 'sans', size: 16, folded: false, docked: false }, loadJSON(DOS_KEY, {}));
       if (dos.w === 460 && dos.h === 560) { dos.w = 560; dos.h = null; } // 1.4.0's too-small default, never resized
       const saveDos = () => localStorage.setItem(DOS_KEY, JSON.stringify(dos));
       const tabs = [];                 // look keys, in tab order
@@ -4543,7 +4545,7 @@
       const when = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
       function placeDossier() {
-        if (!win) return;
+        if (!win || dockedIn) return;
         const w = win.offsetWidth;
         const x = Math.min(Math.max(dos.x ?? (window.innerWidth - w - 24), 80 - w), window.innerWidth - 80);
         const y = Math.min(Math.max(dos.y, 0), window.innerHeight - 40);
@@ -4552,8 +4554,16 @@
       }
       function applyLook() {
         win.classList.toggle('pbn-dos--serif', dos.font === 'serif');
-        win.classList.toggle('pbn-dos--folded', !!dos.folded);
+        win.classList.toggle('pbn-dos--folded', !!dos.folded && !dockedIn);
+        win.classList.toggle('pbn-dos--docked', !!dockedIn);
+        win.setAttribute('role', dockedIn ? 'region' : 'dialog');
         win.style.setProperty('--pbn-dos-size', dos.size + 'px');
+        const dock = win.querySelector('.pbn-dos__dock');
+        dock.title = dockedIn ? 'Back to a floating window' : 'Dock it as a tab next to Info';
+        dock.setAttribute('aria-label', dock.title);
+        dock.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">'
+          + (dockedIn ? '<path d="M7 3.5H2.5v10h10V9M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/>' : '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1"/><path d="M9.5 3v10"/><path d="M10 3h4v10h-4z" fill="currentColor" stroke="none"/>') + '</svg>';
+        if (dockedIn) { ['width', 'height', 'left', 'top'].forEach(p => win.style.removeProperty(p)); return; }
         win.style.width = Math.min(dos.w, window.innerWidth - 16) + 'px';
         win.style.height = dos.folded ? '' : (dos.h || Math.round(Math.min(760, window.innerHeight * 0.8))) + 'px';
         const f = win.querySelector('.pbn-dos__fold');
@@ -4579,15 +4589,16 @@
             tool('A−', 'Smaller text', size(-1)),
             tool('A+', 'Larger text', size(1)),
             tool('Aa', 'Switch between sans-serif and serif', () => { dos.font = dos.font === 'serif' ? 'sans' : 'serif'; saveDos(); applyLook(); }),
+            tool('', 'Dock', () => setDocked(!dockedIn), 'pbn-dos__dock'),
             tool('▾', 'Collapse', () => { dos.folded = !dos.folded; saveDos(); applyLook(); }, 'pbn-dos__fold'),
-            tool('✕', 'Close the dossier window', closeDossier)));
+            tool('✕', 'Close the dossier window', closeDossier, 'pbn-dos__close')));
         win = c.el('div', { id: 'pbn-dossier' }, head, tabsBar, c.el('div', { className: 'pbn-dos__body' }));
-        win.setAttribute('role', 'dialog');
         win.setAttribute('aria-label', 'Dossiers');
-        head.addEventListener('dblclick', e => { if (e.target.closest('button')) return; dos.folded = !dos.folded; saveDos(); applyLook(); });
+        win.hidden = true;
+        head.addEventListener('dblclick', e => { if (dockedIn || e.target.closest('button')) return; dos.folded = !dos.folded; saveDos(); applyLook(); });
         // Drag by the title bar (once the pointer has moved a bit).
         head.addEventListener('pointerdown', ev => {
-          if (ev.button !== 0 || ev.target.closest('.pbn-dos__tool, .pbn-dos__tab-x')) return;
+          if (dockedIn || ev.button !== 0 || ev.target.closest('.pbn-dos__tool, .pbn-dos__tab-x')) return;
           const sx = ev.clientX, sy = ev.clientY, r = win.getBoundingClientRect();
           let moved = false;
           const move = e => {
@@ -4612,10 +4623,10 @@
         let resizeT = null;
         let lastSize = null;
         new ResizeObserver(() => {
-          if (dos.folded || win.hidden) return;
+          if (dos.folded || win.hidden || dockedIn) return;
           clearTimeout(resizeT);
           resizeT = setTimeout(() => {
-            if (dos.folded || win.hidden) return;
+            if (dos.folded || win.hidden || dockedIn) return;
             const size = win.offsetWidth + 'x' + win.offsetHeight;
             if (lastSize === null) { lastSize = size; return; } // the first report is our own layout, not a resize
             if (size === lastSize) return;
@@ -4642,7 +4653,9 @@
         if (seen) { tabOrig.set(t, orig); seenAt.set(k, ++seenTick); }
         activeTab = t;
         ensureWin();
+        syncDock();
         win.hidden = false;
+        showDock(true);
         if (!quiet && dos.folded) { dos.folded = false; saveDos(); applyLook(); }
         renderDossier(true);
       }
@@ -4651,12 +4664,185 @@
         if (i < 0) return;
         tabs.splice(i, 1);
         if (activeTab === t) activeTab = tabs[Math.min(i, tabs.length - 1)] || null;
-        renderDossier(true);
+        if (tabs.length) renderDossier(true); else closeDossier();
       }
       function closeDossier() {
         tabs.length = 0;
         activeTab = null;
         if (win) { win.hidden = true; win._parts = null; }
+        showDock(false);
+      }
+
+      // ---- Docked: the same window as a tab in the game's side panel, next to
+      // Info. The game's own tabs and panels stay as they are; while ours is
+      // showing, theirs are only hidden. Checked every second and put back if
+      // the game redraws the column. Below 1024px the column sits under the
+      // chat, so the dossier floats there.
+      let dockedIn = null, dockOn = false, dockTab = null;
+      function dockHost() {
+        if (!CARDS || !dos.docked || window.innerWidth < 1024 || !c.isPlay()) return null;
+        const panels = document.querySelector('main.q-page > .col-md-4 > .opt-container');
+        const host = panels?.parentElement;
+        return host?.querySelector(':scope > .q-tabs .q-tab') ? host : null;
+      }
+      function setDocked(on) {
+        dos.docked = on;
+        saveDos();
+        if (tabs.length) dockOn = on;
+        syncDock();
+        if (on && !dockedIn) { dos.docked = false; saveDos(); }
+        if (tabs.length) renderDossier(false);
+      }
+      function syncDock() {
+        const host = dockHost();
+        if (host !== dockedIn) {
+          dockedIn?.classList.remove('pbn-dos-dockon');
+          dockTab?.remove();
+          dockTab = null;
+          dockedIn = host;
+          if (host && win && !win.hidden && tabs.length) dockOn = true; // it was floating, so it stays in view
+          if (!host && win) {
+            document.body.append(win);
+            win.hidden = !tabs.length;
+            dockOn = false;
+            applyLook();
+          }
+        }
+        if (!host) return;
+        ensureWin();
+        const panels = host.querySelector(':scope > .opt-container');
+        if (win.parentElement !== host) { panels.before(win); applyLook(); }
+        const first = host.querySelector(':scope > .q-tabs .q-tab:not(.pbn-dos-dtab)');
+        if (!dockTab?.isConnected) {
+          // A copy of the game's Info tab, so it looks like the others.
+          dockTab = first.cloneNode(true);
+          dockTab.classList.remove('q-tab--active');
+          dockTab.classList.add('q-tab--inactive', 'pbn-dos-dtab');
+          dockTab.querySelector('.q-tab__label').textContent = 'Dossier';
+          dockTab.setAttribute('aria-label', 'Dossier');
+          dockTab.tabIndex = 0;
+          dockTab.addEventListener('click', () => showDock(true));
+          dockTab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDock(true); } });
+          first.after(dockTab);
+          const bar = first.parentElement;
+          if (!bar.dataset.pbnDos) {
+            bar.dataset.pbnDos = '1';
+            // Any of the game's tabs, by mouse or keyboard, takes over again.
+            const back = e => { const t = e.target.closest?.('.q-tab'); if (t && !t.classList.contains('pbn-dos-dtab')) showDock(false); };
+            bar.addEventListener('click', back);
+            bar.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') back(e); });
+          }
+        }
+        showDock(dockOn);
+      }
+      function showDock(on) {
+        dockOn = !!on && !!dockedIn;
+        if (!dockedIn) return;
+        dockedIn.classList.toggle('pbn-dos-dockon', dockOn);
+        if (dockTab) {
+          dockTab.classList.toggle('q-tab--active', dockOn);
+          dockTab.classList.toggle('q-tab--inactive', !dockOn);
+          dockTab.setAttribute('aria-selected', String(dockOn));
+        }
+        if (dockOn && win.hidden) { win.hidden = false; renderDossier(true); }
+      }
+      // The docked tab with nobody in it.
+      function renderNobody() {
+        if (win.querySelector('.pbn-dos__nobody')) return;
+        win._parts = null;
+        win.querySelector('.pbn-dos__tabs').textContent = '';
+        const list = c.el('button', { type: 'button', className: 'pbn-dos__btn', textContent: 'People & notes' });
+        list.addEventListener('click', () => openList(list));
+        win.querySelector('.pbn-dos__body').replaceChildren(
+          c.el('p', { className: 'pbn-dos__empty pbn-dos__nobody', textContent: 'Nobody open. Click a name in the chat, or /look at someone.' }), list);
+      }
+
+      // ---- Pictures linked in a look. Loading one tells its site your IP
+      // address and when you looked, and the writer of the look chose the
+      // site, so nothing loads before a click or an "always" for that site.
+      const PICS = opt('names', 'pics', true);
+      const PIC_H = Math.min(1500, Math.max(100, Number(opt('names', 'picHeight', 400)) || 400));
+      const PICS_KEY = 'pbn-dossier-pics'; // [site, …] whose pictures load by themselves
+      const PIC_WAIT = 10000;
+      const picSites = () => { const v = loadJSON(PICS_KEY, []); return Array.isArray(v) ? v : []; };
+      const picOnce = new Set(), picBad = new Set(); // links shown by click / that are no pictures, until the page reloads
+      // Pages that are never a plain picture.
+      const NO_PIC = /(^|\.)(youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|docs\.google\.com|drive\.google\.com|wikipedia\.org|philadelphiabynight\.net)$/i;
+      function picLinks(box) {
+        const out = new Map();
+        box.querySelectorAll('a[href]').forEach(a => {
+          let u;
+          try { u = new URL(a.getAttribute('href')); } catch (e) { return; }
+          if (!/^https?:$/.test(u.protocol) || u.username || NO_PIC.test(u.hostname)) return;
+          u.protocol = 'https:'; // the game's page only loads https pictures
+          if (!out.has(u.href)) out.set(u.href, { url: u.href, site: u.hostname, likely: /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(u.pathname) || /\b(format|fm|ext)=(jpe?g|png|webp|gif)\b/i.test(u.search) });
+        });
+        return [...out.values()].sort((a, b) => b.likely - a.likely).slice(0, 8);
+      }
+      // 'ok' with the loaded <img>, 'bad' (no picture), or 'slow' after PIC_WAIT.
+      function tryPic(url) {
+        return new Promise(done => {
+          const img = new Image();
+          const end = state => {
+            clearTimeout(t);
+            img.onload = img.onerror = null;
+            if (state !== 'ok') img.removeAttribute('src'); // stops a download that's still going
+            done({ state, img });
+          };
+          const t = setTimeout(() => end('slow'), PIC_WAIT);
+          img.onload = () => end(img.naturalWidth > 1 && img.naturalHeight > 1 ? 'ok' : 'bad');
+          img.onerror = () => end('bad');
+          img.referrerPolicy = 'no-referrer';
+          img.src = url;
+        });
+      }
+      function pictureFor(box) {
+        const links = PICS ? picLinks(box) : [];
+        if (!links.length) return null;
+        const slot = c.el('div', { className: 'pbn-dos__pic' });
+        const always = l => {
+          const cb = c.el('input', { type: 'checkbox', checked: picSites().includes(l.site) });
+          cb.addEventListener('change', () => {
+            const rest = picSites().filter(s => s !== l.site);
+            localStorage.setItem(PICS_KEY, JSON.stringify(cb.checked ? [...rest, l.site] : rest));
+            if (cb.checked && !slot.querySelector('img')) show([l]);
+          });
+          return c.el('label', { className: 'pbn-dos__pic-always', title: 'The site sees your IP address and when you look' }, cb, 'Always show from ' + l.site);
+        };
+        const offer = (l, said) => {
+          const b = c.el('button', { type: 'button', className: 'pbn-dos__btn', textContent: said ? 'Try again' : l.likely ? 'Show picture' : 'Try as a picture', title: l.url });
+          b.addEventListener('click', () => { picOnce.add(l.url); show([l], true); });
+          slot.replaceChildren(...(said ? [c.el('span', { className: 'pbn-dos__pic-said', textContent: said })] : []), b, always(l));
+        };
+        // The first of these that loads is shown.
+        async function show(list, clicked) {
+          slot.replaceChildren(c.el('span', { className: 'pbn-dos__pic-said', textContent: 'Loading the picture…' }));
+          let slow = null;
+          for (const l of list) {
+            const { state, img } = await tryPic(l.url);
+            if (!slot.isConnected) return;
+            if (state === 'ok') {
+              img.alt = 'Picture linked in this look';
+              const a = c.el('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the full picture' }, img);
+              slot.replaceChildren(a, always(l));
+              return;
+            }
+            if (state === 'bad') picBad.add(l.url); else slow = slow || l;
+          }
+          if (slow) offer(slow, 'The picture took too long.');
+          else next(clicked ? "That link isn't a picture, or it no longer works." : '');
+        }
+        function next(said) {
+          const left = links.filter(l => !picBad.has(l.url));
+          const sites = picSites();
+          const go = left.filter(l => picOnce.has(l.url) || sites.includes(l.site));
+          if (go.length) show(go);
+          else if (left.length) offer(left[0]);
+          else slot.replaceChildren();
+          if (said && !go.length) slot.prepend(c.el('span', { className: 'pbn-dos__pic-said', textContent: said }));
+        }
+        next('');
+        return slot;
       }
       function renderDossier(full) {
         if (!win || win.hidden) return;
@@ -4669,7 +4855,7 @@
           keep.push(t);
         }
         tabs.splice(0, tabs.length, ...keep);
-        if (!tabs.length) { closeDossier(); return; }
+        if (!tabs.length) { if (dockOn) renderNobody(); else closeDossier(); return; }
         if (!tabs.includes(activeTab)) activeTab = tabs[tabs.length - 1];
 
         const bar = win.querySelector('.pbn-dos__tabs');
@@ -4768,6 +4954,8 @@
             box.append(cleanHtml(look.html));
             linkify(box);
             censorApi?.apply(box);
+            const pic = pictureFor(box);
+            if (pic) P.look.append(pic);
             P.look.append(box);
           }
         }
@@ -4822,7 +5010,7 @@
         }
         .pbn-dos__tool:hover { color: #f3e6cf; background: #5a121244; }
         .pbn-dos__tool:focus-visible, .pbn-dos__tab-btn:focus-visible, .pbn-dos__tab-x:focus-visible { outline: 2px solid #e0b84a; outline-offset: -2px; }
-        .pbn-dos__body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 18px; line-height: 1.6; }
+        .pbn-dos__body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-color: #5a1212 transparent; padding: 14px 18px 18px; line-height: 1.6; }
         .pbn-dos__top { display: flex; align-items: flex-start; gap: 10px; }
         .pbn-dos__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 1 auto; }
         .pbn-dos__name { flex: 1; color: #f3e6cf; font-size: 1.35em; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
@@ -4846,6 +5034,34 @@
         #pbn-dossier .pbn-tk-menu__item { padding: 6px 0; font-size: 1em; }
         #pbn-dossier .pbn-nm-notes, #pbn-dossier .pbn-nm-notes-edit { margin: 0 0 6px; width: 100%; max-height: none; font-family: inherit; font-size: 1em; }
         #pbn-dossier .pbn-nm-notes-bar { padding: 0 0 6px; }
+        /* Docked in the side panel: people and tools share one row. */
+        #pbn-dossier.pbn-dos--docked {
+          position: static; display: none; flex: 1 1 0; min-width: 0; min-height: 0; max-width: none; max-height: none;
+          resize: none; border: 0; border-radius: 0; box-shadow: none;
+        }
+        .pbn-dos-dockon > #pbn-dossier.pbn-dos--docked {
+          display: grid; grid-template: 'people tools' auto 'body body' minmax(0, 1fr) / minmax(0, 1fr) auto;
+        }
+        .pbn-dos--docked .pbn-dos__head { grid-area: tools; height: auto; padding: 0 2px; cursor: default; touch-action: auto; border-bottom: 1px solid #5a1212; }
+        .pbn-dos--docked :is(.pbn-dos__grip, .pbn-dos__title, .pbn-dos__fold, .pbn-dos__close) { display: none; }
+        .pbn-dos--docked .pbn-dos__tabs { grid-area: people; }
+        .pbn-dos--docked .pbn-dos__body { grid-area: body; padding: 10px 12px 14px; }
+        .pbn-dos--docked .pbn-dos__top { flex-wrap: wrap; gap: 6px 10px; }
+        .pbn-dos--docked .pbn-dos__name { flex: 1 1 auto; }
+        .pbn-dos__dock svg { display: block; }
+        @media (max-width: 1023.98px) { .pbn-dos__dock { display: none; } }
+        body:not(.pbn-shot) .pbn-dos-dockon > .opt-container { display: none !important; }
+        .q-tabs:has(.pbn-dos-dtab) .q-tab { padding: 0 8px; } /* four fit in a narrow column */
+        .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) { color: #7a6a5a; opacity: .85; box-shadow: none; }
+        .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) .q-tab__indicator { opacity: 0; }
+        /* Never wider than the panel, taller than the limit, or blown up; never cropped. */
+        .pbn-dos__pic { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 10px; }
+        .pbn-dos__pic:empty { display: none; }
+        .pbn-dos__pic a { flex: 1 0 100%; text-align: center; line-height: 0; }
+        .pbn-dos__pic img { max-width: 100%; max-height: ${PIC_H}px; width: auto; height: auto; border-radius: 4px; }
+        .pbn-dos__pic-always { display: inline-flex; align-items: center; gap: 7px; color: #9a8a7a; font-size: .9em; cursor: pointer; overflow-wrap: anywhere; }
+        .pbn-dos__pic-always input { accent-color: #9e2b2b; width: 16px; height: 16px; margin: 0; }
+        .pbn-dos__pic-said { color: #9a8a7a; font-style: italic; }
         .pbn-dos__look { overflow-wrap: anywhere; }
         .pbn-dos__look p { margin: 0 0 .7em; }
         .pbn-dos__look strong { font-weight: 600; }
@@ -4921,6 +5137,7 @@
           syncLookHook();
           syncContainer();
           syncIdentities();
+          syncDock();
           syncRoom();
         };
         run();
@@ -4931,6 +5148,10 @@
         window.addEventListener('resize', placeDossier);
       }, () => {
         closeDossier();
+        dockedIn?.classList.remove('pbn-dos-dockon');
+        dockTab?.remove();
+        dockedIn = dockTab = null;
+        if (win) { document.body.append(win); applyLook(); }
         unhookLooks();
         document.removeEventListener('contextmenu', onChatContext);
         window.removeEventListener('resize', placeDossier);
@@ -8612,6 +8833,7 @@
       (e.hist === undefined || (isObj(e.hist) && Object.entries(e.hist).every(([h, n]) => /^\d{1,3}$/.test(h) && Number.isInteger(n) && n >= 0))))),
     'pbn-ap-log': v => isObj(v) && Object.values(v).every(r => isObj(r) && (r.awards === undefined || (Array.isArray(r.awards) && r.awards.every(a =>
       Array.isArray(a) && Number.isFinite(a[0]) && Number.isInteger(a[1]) && a[1] > 0 && a[1] <= 500 && [0, 1, 2].includes(a[2]))))),
+    'pbn-dossier-pics': v => Array.isArray(v) && v.every(s => typeof s === 'string'),
     'pbn-dossier-looks': v => isObj(v) && Object.values(v).every(store => isObj(store) && Object.values(store).every(l =>
       isObj(l) && typeof l.html === 'string' && (l.at === undefined || Number.isFinite(l.at)))),
   };

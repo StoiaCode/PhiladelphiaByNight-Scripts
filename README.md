@@ -380,6 +380,19 @@ The window can be moved, resized, collapsed and closed; **A− / A+** and **Aa**
 change text size and font. Each character keeps the looks of their last 200
 people.
 
+**Docked.** The panel icon in the title bar turns the window into a tab in the
+side panel: *Info | Dossier | Actions | Settings*. Clicking a name or a `/look`
+switches to it, closing the last person goes back to Info, and the icon with
+the arrow makes it a window again. In a browser window narrower than 1024
+pixels it floats either way.
+
+**Pictures.** If a look has a link in it, **Show picture** puts the picture
+above the text. It's fitted to the width, never cropped, and never taller than
+400 pixels (changeable in the panel); click it for full size. Loading a picture
+tells the site it's on your IP address and when you looked, so nothing loads by
+itself unless you tick **Always show from …** for that site. Links that aren't
+pictures, or take longer than 10 seconds, stay links.
+
 **Linking by itself.** When the game shows a look as *You look at Jane Doe (a
 woman in a long red coat…)*, or someone you know by name is in the room with
 their desc, a desc you'd already saved joins the name. And when a new look
