@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.40.1
+// @version      1.41.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.40.1';
+  const TK_VERSION = '1.41.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4991,6 +4991,26 @@
           };
         };
       }
+      // The same between people: the old page moves into a copy of the body that
+      // slides out while the body, filled again, slides in.
+      let turning = null;
+      function stopTurn() { const t = turning; turning = null; t?.(); }
+      function turnPage(body, side) {
+        stopTurn();
+        const b = body.getBoundingClientRect(), w = win.getBoundingClientRect(), scrolled = body.scrollTop;
+        const page = body.cloneNode(false);
+        page.append(...body.childNodes);
+        page.classList.add('pbn-dos__body--leaving');
+        page.inert = true;
+        Object.assign(page.style, { left: b.left - w.left - win.clientLeft + 'px', top: b.top - w.top - win.clientTop + 'px', width: b.width + 'px', height: b.height + 'px' });
+        win.classList.add('pbn-dos--turning');
+        body.after(page);
+        page.scrollTop = scrolled;
+        page.animate([{ transform: 'none' }, { transform: `translateX(${side * -100}%)` }], { ...SLIDE, fill: 'forwards' });
+        const come = body.animate([{ transform: `translateX(${side * 100}%)` }, { transform: 'none' }], SLIDE);
+        const timer = setTimeout(stopTurn, SLIDE.duration + 20);
+        turning = () => { clearTimeout(timer); come.cancel(); page.remove(); win.classList.remove('pbn-dos--turning'); };
+      }
       // The docked tab with nobody in it.
       function renderNobody() {
         if (win.querySelector('.pbn-dos__nobody')) return;
@@ -5124,6 +5144,9 @@
         if (!tabs.includes(activeTab)) activeTab = tabs[tabs.length - 1];
 
         const bar = win.querySelector('.pbn-dos__tabs');
+        // Another person than before, and the whole dossier isn't just sliding in.
+        const last = win._parts, at = tabs.indexOf(activeTab);
+        const was = last && last.tab !== activeTab && !sliding && !document.hidden ? bar.querySelector('.pbn-dos__tab--on')?.getBoundingClientRect() : null;
         bar.textContent = '';
         for (const t of tabs) {
           const orig = tabOrig.get(t), name = displayOf(orig);
@@ -5139,11 +5162,17 @@
           const x = c.el('button', { type: 'button', className: 'pbn-dos__tab-x', textContent: '×', title: 'Close this tab' });
           x.setAttribute('aria-label', 'Close ' + name);
           x.addEventListener('click', () => closeTab(t));
-          bar.append(c.el('div', { className: 'pbn-dos__tab' + (t === activeTab ? ' pbn-dos__tab--on' : '') }, b, x));
+          bar.append(c.el('div', { className: 'pbn-dos__tab' + (t === activeTab ? ' pbn-dos__tab--on' : '') }, b, x, t === activeTab ? c.el('i', { className: 'pbn-dos__line' }) : null));
         }
-        bar.querySelector('.pbn-dos__tab--on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const onTab = bar.querySelector('.pbn-dos__tab--on');
+        onTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
         const body = win.querySelector('.pbn-dos__body');
+        if (was?.width) {
+          const now = onTab.getBoundingClientRect();
+          onTab.querySelector('.pbn-dos__line').animate([{ transform: `translateX(${was.left - now.left}px) scaleX(${was.width / now.width})` }, { transform: 'none' }], SLIDE);
+          if (body.offsetWidth) turnPage(body, at >= last.at ? 1 : -1); // after closing one, its neighbour comes from where it is
+        }
         const orig = tabOrig.get(activeTab);
         let P = win._parts;
         const sameTab = !full && P && P.tab === activeTab;
@@ -5153,6 +5182,7 @@
           body.append(P.top, P.pic, P.who, P.notes, P.look); // the picture floats, the rest flows around it
           body.scrollTop = 0;
         }
+        P.at = at;
         // who
         const person = personOf(orig);
         const look = latestLook(orig);
@@ -5261,7 +5291,10 @@
         .pbn-dos__btn--primary:hover { background: #b33434; color: #fff; }
         .pbn-dos__tab { display: flex; align-items: stretch; flex: 0 1 auto; min-width: 90px; max-width: 220px; border-right: 1px solid #5a121266; }
         .pbn-dos__tab--on { flex-shrink: 0; max-width: 260px; }
-        .pbn-dos__tab--on { background: #120a0a; box-shadow: inset 0 -2px #9e2b2b; }
+        .pbn-dos__tab--on { position: relative; background: #120a0a; }
+        .pbn-dos__line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #9e2b2b; transform-origin: 0; pointer-events: none; }
+        #pbn-dossier.pbn-dos--docked.pbn-dos--turning { position: relative; }
+        #pbn-dossier .pbn-dos__body--leaving { position: absolute; grid-area: auto; box-sizing: border-box; }
         .pbn-dos__tab-btn {
           flex: 1; min-width: 0; padding: 9px 4px 9px 12px; border: 0; background: none; cursor: pointer; text-align: left;
           color: #9a8a7a; font: inherit; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
