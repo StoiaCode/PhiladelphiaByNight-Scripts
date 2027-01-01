@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.38.4
+// @version      1.39.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.38.4';
+  const TK_VERSION = '1.39.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2093,7 +2093,7 @@
     id: 'side-panel',
     name: 'Compact Side Panel',
     description: 'Area map and compass become one, with the room picture next to it, and Info / Actions / Settings move up into the space that frees.',
-    note: 'Click the room picture to see it in full.',
+    note: 'Click the room picture to see it in full. The button in its corner swaps between this and the normal layout, no reload needed.',
     defaultOff: true,
     settings: [
       { key: 'names', label: 'Room names in the compass, where the column is wide enough', type: 'toggle', default: false },
@@ -2154,6 +2154,41 @@
         #pbn-room-pic img { max-width: 94vw; max-height: 94vh; border: 1px solid #5a1212; border-radius: 6px; }
       `, { disabled: true });
 
+      // The button that swaps the two layouts. It's in the column's top left
+      // corner in both, so it stays under the mouse. Going back to the normal
+      // layout only switches the styles above off.
+      let compact = opt('side-panel', 'compact', true);
+      c.addStyle(`
+        ${COL} { position: relative; }
+        ${COL} > #pbn-side-swap {
+          position: absolute; z-index: 3; left: 6px; top: 6px; grid-area: auto; width: 32px; height: 28px; padding: 0;
+          display: flex; align-items: center; justify-content: center; cursor: pointer;
+          background: #0d0707cc; color: #c4b49a; border: 1px solid #5a1212; border-radius: 4px; opacity: .7;
+        }
+        ${COL} > #pbn-side-swap:hover, ${COL} > #pbn-side-swap:focus-visible { opacity: 1; color: #e0b84a; border-color: #e0b84a; outline: none; }
+      `);
+      const swap = c.el('button', { id: 'pbn-side-swap', type: 'button' });
+      swap.addEventListener('mousedown', e => e.preventDefault()); // the command box keeps the cursor
+      swap.addEventListener('click', () => {
+        compact = !compact;
+        const s = loadSettings();
+        (s.opts['side-panel'] || (s.opts['side-panel'] = {})).compact = compact;
+        try { saveSettings(s); } catch (e) { /* lasts until the reload */ }
+        apply();
+        window.dispatchEvent(new Event('resize')); // snow lying on the panel moves along
+      });
+      // Shows the layout you'd get.
+      function apply() {
+        style.disabled = !compact;
+        const text = compact ? 'Normal layout' : 'Compact layout';
+        swap.title = text;
+        swap.setAttribute('aria-label', text);
+        swap.innerHTML = '<svg viewBox="0 0 18 16" width="20" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">'
+          + (compact ? '<path d="M1.5 1.5h15v6h-15zM1.5 10h6v4.5h-6zM10.5 10h6v4.5h-6z"/>' : '<path d="M1.5 1.5h8v6h-8zM12 1.5h4.5v6H12zM1.5 11h15M1.5 14.5h15"/>')
+          + '</svg>';
+        if (col) measure(col);
+      }
+
       // "Go north to Some Street (locked)" on the compass, "North: Some Street" on the map.
       const nameIn = cell => {
         if (!cell.matches('.compass__cell--open, .compass__cell--aerial-open')) return ''; // only where you can go
@@ -2193,7 +2228,7 @@
       function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeBig(); } }
       function onClick(e) {
         const wrap = e.target.closest?.(COL + ' > .room-image-wrap');
-        if (!wrap || e.target.closest('button') || document.querySelector('.pbn-broom')) return;
+        if (!compact || !wrap || e.target.closest('button') || document.querySelector('.pbn-broom')) return;
         const src = wrap.querySelector('.room-image img')?.currentSrc;
         if (!src || big) return;
         big = c.el('div', { id: 'pbn-room-pic', title: 'Click to close' }, c.el('img', { src, alt: 'Room picture' }));
@@ -2208,13 +2243,14 @@
       function drop() {
         seen?.disconnect(); sizes.disconnect();
         col?.removeEventListener('load', onLoad, true);
+        swap.remove();
         ['--pbn-nav-h', '--pbn-pic-r'].forEach(p => col?.style.removeProperty(p));
         col = null;
       }
       function sync() {
         const now = document.querySelector(COL);
         const zone = now?.querySelector(':scope > .map-zone');
-        if (now === col && (!col || zone === col._pbnZone)) return;
+        if (now === col && (!col || zone === col._pbnZone)) { if (col && swap.parentElement !== col) col.append(swap); return; }
         drop();
         if (!now || !zone) return;
         col = now;
@@ -2224,12 +2260,13 @@
         const pane = zone.querySelector('.compass')?.closest('.map-zone__pane');
         if (pane) sizes.observe(pane);
         col.addEventListener('load', onLoad, true); // the next room's picture
+        col.append(swap);
         label(col);
         measure(col);
       }
       c.onRoute(c.isPlay, () => {
-        style.disabled = false;
         sync();
+        apply();
         timer = setInterval(sync, 1000);
         document.addEventListener('click', onClick);
       }, () => {

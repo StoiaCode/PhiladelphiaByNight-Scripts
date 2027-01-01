@@ -267,6 +267,8 @@ Makes room in the side panel. The area map and the compass become one, the room
 picture sits next to it at the same height, and *Info / Actions / Settings*
 move up into the space that frees.
 
+- The small button in the top left corner of the side panel swaps between this
+  and the normal layout, without a reload. Your last choice is remembered.
 - A room the map shows but you can't walk to has a dashed border.
 - **Room names** can be written in the compass where the column is wide enough
   (a switch in the panel, off by default), for the directions you can take.
