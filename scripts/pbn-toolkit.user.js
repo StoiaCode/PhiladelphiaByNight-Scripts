@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.40.0
+// @version      1.40.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.40.0';
+  const TK_VERSION = '1.40.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4893,6 +4893,7 @@
       function syncDock() {
         const host = dockHost();
         if (host !== dockedIn) {
+          stopSlide();
           dockedIn?.classList.remove('pbn-dos-dockon');
           dockTab?.remove();
           dockTab = null;
@@ -4916,6 +4917,7 @@
           dockTab.classList.remove('q-tab--active');
           dockTab.classList.add('q-tab--inactive', 'pbn-dos-dtab');
           dockTab.querySelector('.q-tab__label').textContent = 'Dossier';
+          dockTab.querySelector('.q-tab__indicator')?.removeAttribute('style'); // the game may have been sliding it
           dockTab.setAttribute('aria-label', 'Dossier');
           dockTab.tabIndex = 0;
           dockTab.addEventListener('click', () => showDock(true));
@@ -4925,16 +4927,19 @@
           if (!bar.dataset.pbnDos) {
             bar.dataset.pbnDos = '1';
             // Any of the game's tabs, by mouse or keyboard, takes over again.
-            const back = e => { const t = e.target.closest?.('.q-tab'); if (t && !t.classList.contains('pbn-dos-dtab')) showDock(false); };
+            const back = e => { const t = e.target.closest?.('.q-tab'); if (t && !t.classList.contains('pbn-dos-dtab')) showDock(false, t); };
             bar.addEventListener('click', back);
             bar.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') back(e); });
           }
         }
         showDock(dockOn);
       }
-      function showDock(on) {
+      // to: the game's tab that was clicked, if that's what hides ours.
+      function showDock(on, to) {
+        const was = dockOn;
         dockOn = !!on && !!dockedIn;
         if (!dockedIn) return;
+        const slide = was !== dockOn && dockTab && prepareSlide(to);
         dockedIn.classList.toggle('pbn-dos-dockon', dockOn);
         if (dockTab) {
           dockTab.classList.toggle('q-tab--active', dockOn);
@@ -4942,6 +4947,49 @@
           dockTab.setAttribute('aria-selected', String(dockOn));
         }
         if (dockOn && win.hidden) { win.hidden = false; renderDossier(true); }
+        if (slide) slide();
+      }
+      // The game slides the line under its tabs and their content to the one you
+      // pick. It can't know about ours: while the dossier shows, Info (or
+      // whichever was last) is still its open tab, and it would slide from
+      // there. So going to and from ours is slid here, and the game's own
+      // slide of the content is skipped for that one switch. (Its line takes
+      // 70 + 250 ms.)
+      const SLIDE = { duration: 330, easing: 'cubic-bezier(.4, 0, .2, 1)' };
+      let sliding = null;
+      function stopSlide() { const s = sliding; sliding = null; s?.(); }
+      // Called before the switch, while what's leaving is still in its place;
+      // returns what to do right after it.
+      function prepareSlide(to) {
+        stopSlide();
+        const host = dockedIn, panels = host.querySelector(':scope > .opt-container');
+        const game = to || host.querySelector(':scope > .q-tabs .q-tab--active:not(.pbn-dos-dtab)');
+        if (!panels || !game || document.hidden || document.body.classList.contains('pbn-shot')) return null;
+        const [from, into] = dockOn ? [game, dockTab] : [dockTab, game];
+        const [leaving, coming] = dockOn ? [panels, win] : [win, panels];
+        const side = from.compareDocumentPosition(into) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
+        const at = leaving.getBoundingClientRect(), col = host.getBoundingClientRect();
+        const box = at.width ? { left: at.left - col.left, top: at.top - col.top, width: at.width, height: at.height } : null; // none once it's closed
+        return () => {
+          const a = from.getBoundingClientRect(), b = into.getBoundingClientRect();
+          const runs = [coming.animate([{ transform: `translateX(${side * 100}%)` }, { transform: 'none' }], SLIDE)];
+          const line = into.querySelector('.q-tab__indicator');
+          if (line && b.width) runs.push(line.animate([{ transform: `translateX(${a.left - b.left}px) scaleX(${a.width / b.width})` }, { transform: 'none' }], SLIDE));
+          host.classList.add('pbn-dos-sliding');
+          if (box) {
+            leaving.classList.add('pbn-dos-leaving');
+            for (const p in box) leaving.style[p] = box[p] + 'px';
+            runs.push(leaving.animate([{ transform: 'none' }, { transform: `translateX(${side * -100}%)` }], { ...SLIDE, fill: 'forwards' }));
+          }
+          const timer = setTimeout(stopSlide, SLIDE.duration + 20);
+          sliding = () => {
+            clearTimeout(timer);
+            runs.forEach(r => r.cancel());
+            host.classList.remove('pbn-dos-sliding');
+            leaving.classList.remove('pbn-dos-leaving');
+            if (box) for (const p in box) leaving.style[p] = '';
+          };
+        };
       }
       // The docked tab with nobody in it.
       function renderNobody() {
@@ -5257,10 +5305,10 @@
         #pbn-dossier .pbn-nm-notes-bar { padding: 0 0 6px; }
         /* Docked in the side panel: people and tools share one row. */
         #pbn-dossier.pbn-dos--docked {
-          position: static; display: none; flex: 1 1 0; min-width: 0; min-height: 0; max-width: none; max-height: none;
+          position: static; display: none; flex: ${isEnabled('layout-lock') || legacyState('layout-lock') === 'running' ? '1 1 0' : '1 0 auto' /* the page scrolls, so as tall as it needs */}; min-width: 0; min-height: 0; max-width: none; max-height: none;
           resize: none; border: 0; border-radius: 0; box-shadow: none;
         }
-        .pbn-dos-dockon > #pbn-dossier.pbn-dos--docked {
+        :is(.pbn-dos-dockon > #pbn-dossier.pbn-dos--docked, #pbn-dossier.pbn-dos--docked.pbn-dos-leaving) {
           display: grid; grid-template: 'people tools' auto 'body body' minmax(0, 1fr) / minmax(0, 1fr) auto;
         }
         .pbn-dos--docked .pbn-dos__head { grid-area: tools; height: auto; padding: 0 2px; cursor: default; touch-action: auto; border-bottom: 1px solid #5a1212; }
@@ -5271,7 +5319,12 @@
         .pbn-dos--docked .pbn-dos__name { flex: 1 1 auto; }
         .pbn-dos__dock svg { display: block; }
         @media (max-width: 1023.98px) { .pbn-dos__dock { display: none; } }
-        body:not(.pbn-shot) .pbn-dos-dockon > .opt-container { display: none !important; }
+        body:not(.pbn-shot) .pbn-dos-dockon > .opt-container:not(.pbn-dos-leaving) { display: none !important; }
+        /* Going to or from the dossier: what leaves slides out over what comes in, inside the column. */
+        .pbn-dos-sliding { position: relative; overflow-x: clip; }
+        .pbn-dos-sliding > :is(.opt-container, #pbn-dossier).pbn-dos-leaving { position: absolute !important; grid-area: auto !important; margin: 0 !important; z-index: 1; pointer-events: none; }
+        .pbn-dos-sliding > .opt-container:not(.pbn-dos-leaving) .q-panel { transition: none !important; transform: none !important; }
+        .pbn-dos-sliding > .opt-container:not(.pbn-dos-leaving) .q-panel[class*="-leave-"] { display: none !important; }
         .q-tabs:has(.pbn-dos-dtab) .q-tab { padding: 0 8px; } /* four fit in a narrow column */
         .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) { color: #7a6a5a; opacity: .85; box-shadow: none; }
         .pbn-dos-dockon > .q-tabs .q-tab--active:not(.pbn-dos-dtab) .q-tab__indicator { opacity: 0; }
@@ -5377,6 +5430,7 @@
         window.addEventListener('resize', placeDossier);
       }, () => {
         closeDossier();
+        stopSlide();
         dockedIn?.classList.remove('pbn-dos-dockon');
         dockTab?.remove();
         dockedIn = dockTab = null;
