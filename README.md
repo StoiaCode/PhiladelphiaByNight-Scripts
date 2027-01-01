@@ -406,8 +406,10 @@ pixels it floats either way.
 above the text. It's fitted to the width, never cropped, and never taller than
 400 pixels (changeable in the panel); click it for full size. Loading a picture
 tells the site it's on your IP address and when you looked, so nothing loads by
-itself unless you tick **Always show from …** for that site. Links that aren't
-pictures, or take longer than 10 seconds, stay links.
+itself unless you tick **Always show from …** for that site. If a link isn't a
+picture, no longer works or takes longer than 10 seconds, the dossier says so.
+Imgur pages with a single picture work; albums (`imgur.com/a/…`) don't, use the
+picture's own link (`i.imgur.com/…`).
 
 **Linking by itself.** When the game shows a look as *You look at Jane Doe (a
 woman in a long red coat…)*, or someone you know by name is in the room with

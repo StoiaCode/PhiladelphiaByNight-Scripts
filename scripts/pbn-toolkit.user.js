@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.38.2
+// @version      1.38.3
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.38.2';
+  const TK_VERSION = '1.38.3';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -4924,9 +4924,18 @@
       const PICS_KEY = 'pbn-dossier-pics'; // [site, …] whose pictures load by themselves
       const PIC_WAIT = 10000;
       const picSites = () => { const v = loadJSON(PICS_KEY, []); return Array.isArray(v) ? v : []; };
-      const picOnce = new Set(), picBad = new Set(); // links shown by click / that are no pictures, until the page reloads
+      const picOnce = new Set(), picBad = new Set(); // links shown by click / that turned out to be no pictures, until the page reloads
       // Pages that are never a plain picture.
       const NO_PIC = /(^|\.)(youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|docs\.google\.com|drive\.google\.com|wikipedia\.org|philadelphiabynight\.net)$/i;
+      // Imgur: a page with one picture has the same code as the picture itself.
+      // An album's address doesn't say which pictures are in it.
+      function imgur(u) {
+        if (!/^(www\.|m\.|i\.)?imgur\.com$/i.test(u.hostname)) return '';
+        if (/^\/(a|gallery|t|r|topic)\//i.test(u.pathname)) return 'This is an Imgur album, not a picture. To show here, the look needs the picture\'s own link (i.imgur.com/…).';
+        const id = u.pathname.match(/^\/(?:[\w-]*-)?([a-z0-9]{5,8})(?:\.(\w+))?$/i);
+        if (id) { u.hostname = 'i.imgur.com'; u.pathname = '/' + id[1] + '.' + (/^gifv?$|^mp4$/i.test(id[2] || '') ? 'gif' : id[2] || 'jpg'); }
+        return '';
+      }
       function picLinks(box) {
         const out = new Map();
         box.querySelectorAll('a[href]').forEach(a => {
@@ -4934,7 +4943,8 @@
           try { u = new URL(a.getAttribute('href')); } catch (e) { return; }
           if (!/^https?:$/.test(u.protocol) || u.username || NO_PIC.test(u.hostname)) return;
           u.protocol = 'https:'; // the game's page only loads https pictures
-          if (!out.has(u.href)) out.set(u.href, { url: u.href, site: u.hostname, likely: /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(u.pathname) || /\b(format|fm|ext)=(jpe?g|png|webp|gif)\b/i.test(u.search) });
+          const page = imgur(u);
+          if (!out.has(u.href)) out.set(u.href, { url: u.href, site: u.hostname, page, likely: /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(u.pathname) || /\b(format|fm|ext)=(jpe?g|png|webp|gif)\b/i.test(u.search) });
         });
         return [...out.values()].sort((a, b) => b.likely - a.likely).slice(0, 8);
       }
@@ -4949,7 +4959,11 @@
             done({ state, img });
           };
           const t = setTimeout(() => end('slow'), PIC_WAIT);
-          img.onload = () => end(img.naturalWidth > 1 && img.naturalHeight > 1 ? 'ok' : 'bad');
+          img.onload = () => {
+            const w = img.naturalWidth, h = img.naturalHeight;
+            const gone = w === 161 && h === 81 && /^https:\/\/i\.imgur\.com\//.test(url); // Imgur's "no longer available" picture
+            end(w > 1 && h > 1 && !gone ? 'ok' : 'bad');
+          };
           img.onerror = () => end('bad');
           img.referrerPolicy = 'no-referrer';
           img.src = url;
@@ -4959,6 +4973,7 @@
         const links = PICS ? picLinks(box) : [];
         if (!links.length) return null;
         const slot = c.el('div', { className: 'pbn-dos__pic' });
+        slot.setAttribute('aria-live', 'polite');
         const always = l => {
           const cb = c.el('input', { type: 'checkbox', checked: picSites().includes(l.site) });
           cb.addEventListener('change', () => {
@@ -4968,17 +4983,19 @@
           });
           return c.el('label', { className: 'pbn-dos__pic-always', title: 'The site sees your IP address and when you look' }, cb, 'Always show from ' + l.site);
         };
+        const note = text => c.el('span', { className: 'pbn-dos__pic-said', textContent: text });
         const offer = (l, said) => {
           const b = c.el('button', { type: 'button', className: 'pbn-dos__btn', textContent: said ? 'Try again' : l.likely ? 'Show picture' : 'Try as a picture', title: l.url });
-          b.addEventListener('click', () => { picOnce.add(l.url); show([l], true); });
-          slot.replaceChildren(...(said ? [c.el('span', { className: 'pbn-dos__pic-said', textContent: said })] : []), b, always(l));
+          b.addEventListener('click', () => { picOnce.add(l.url); picBad.delete(l.url); show([l]); });
+          slot.replaceChildren(...(said ? [note(said)] : []), b, always(l));
         };
         // The first of these that loads is shown.
-        async function show(list, clicked) {
-          slot.replaceChildren(c.el('span', { className: 'pbn-dos__pic-said', textContent: 'Loading the picture…' }));
+        async function show(list) {
+          slot.replaceChildren(note('Loading the picture…'));
           let slow = null;
           for (const l of list) {
             const { state, img } = await tryPic(l.url);
+            if (state === 'bad') picBad.add(l.url);
             if (!slot.isConnected) return;
             if (state === 'ok') {
               img.alt = 'Picture linked in this look';
@@ -4986,21 +5003,24 @@
               slot.replaceChildren(a, always(l));
               return;
             }
-            if (state === 'bad') picBad.add(l.url); else slow = slow || l;
+            if (state === 'slow') slow = slow || l;
           }
           if (slow) offer(slow, 'The picture took too long.');
-          else next(clicked ? "That link isn't a picture, or it no longer works." : '');
+          else next();
         }
-        function next(said) {
-          const left = links.filter(l => !picBad.has(l.url));
+        // Whatever goes wrong is said, however the picture was asked for, and
+        // it's still said when the dossier is drawn again.
+        function next() {
+          const left = links.filter(l => !l.page && !picBad.has(l.url));
           const sites = picSites();
           const go = left.filter(l => picOnce.has(l.url) || sites.includes(l.site));
+          const bad = links.find(l => picBad.has(l.url)), album = links.find(l => l.page);
           if (go.length) show(go);
           else if (left.length) offer(left[0]);
-          else slot.replaceChildren();
-          if (said && !go.length) slot.prepend(c.el('span', { className: 'pbn-dos__pic-said', textContent: said }));
+          else if (bad) offer(bad, "This link isn't a picture, or it no longer works.");
+          else if (album) slot.replaceChildren(note(album.page));
         }
-        next('');
+        next();
         return slot;
       }
       function renderDossier(full) {
@@ -5145,7 +5165,7 @@
         }
         .pbn-dos__grip { color: #7a3a3a; font-size: 1rem; line-height: 1; }
         .pbn-dos__title { flex: 1; min-width: 0; color: #9a8a7a; font: 600 .8rem/1 system-ui, 'Segoe UI', sans-serif; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
-        .pbn-dos__tabs { display: flex; flex: 0 0 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; background: #160b0b; border-bottom: 1px solid #5a1212; }
+        .pbn-dos__tabs { display: flex; flex: 0 0 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #5a1212 transparent; background: #160b0b; border-bottom: 1px solid #5a1212; }
         .pbn-dos__suggest { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #e0b84a66; border-radius: 5px; background: #e0b84a12; line-height: 1.45; }
         .pbn-dos__suggest b { color: #f3e6cf; }
         .pbn-dos__suggest-why { color: #9a8a7a; font-size: .9em; }
@@ -5220,7 +5240,7 @@
         .pbn-dos__pic img { max-width: 100%; max-height: ${PIC_H}px; width: auto; height: auto; border-radius: 4px; }
         .pbn-dos__pic-always { display: inline-flex; align-items: center; gap: 7px; color: #9a8a7a; font-size: .9em; cursor: pointer; overflow-wrap: anywhere; }
         .pbn-dos__pic-always input { accent-color: #9e2b2b; width: 16px; height: 16px; margin: 0; }
-        .pbn-dos__pic-said { color: #9a8a7a; font-style: italic; }
+        .pbn-dos__pic-said { flex: 1 0 100%; box-sizing: border-box; padding: 7px 12px; border-left: 3px solid #e0b84a; background: #e0b84a12; color: #e8d3a8; }
         .pbn-dos__look { overflow-wrap: anywhere; }
         .pbn-dos__look p { margin: 0 0 .7em; }
         .pbn-dos__look strong { font-weight: 600; }
