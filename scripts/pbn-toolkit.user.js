@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.39.1
+// @version      1.39.2
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.39.1';
+  const TK_VERSION = '1.39.2';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2109,10 +2109,10 @@
       //   picture | compass
       //   up/down (the game's own, without Compass Tools)
       //   tabs, line, then the open tab with everything that's left
-      // The compass gets what it needs (more with names in it) and the picture the
-      // rest, in the shape it has in the normal layout, and never lower than the compass.
-      // --pbn-nav-h is the compass's height, --pbn-pic-h the picture's.
-      const NAV = NAMES ? 'clamp(210px, 45%, 300px)' : '120px';
+      // The compass gets what it needs (more with names in it), a little bigger in a
+      // wide column. The picture gets the rest of the width and always ends where the
+      // compass does, cropped to that. --pbn-nav-h is the height of both.
+      const NAV = NAMES ? 'clamp(210px, 45%, 300px)' : 'clamp(120px, 19%, 200px)';
       const style = c.addStyle(`
         ${COL} {
           display: grid !important; position: relative; align-content: start; column-gap: 8px;
@@ -2126,20 +2126,20 @@
         ${COL} > .vertical-exits { grid-row: 2; }
         ${COL} > .q-tabs { grid-row: 3; }
         ${COL} > .q-separator { grid-row: 4; }
-        ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; align-self: start; width: 100%; aspect-ratio: 3 / 2; min-height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
+        ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; align-self: start; height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
         ${COL} > .room-image-wrap .room-image { position: absolute; inset: 0; height: auto !important; }
         ${COL} > .map-zone { grid-column: 2; grid-row: 1; align-self: start; padding: 0 0 6px; border: 0; background: none; }
         ${COL} > .map-zone .map-zone__label { display: none; }
         ${COL} > .map-zone .map-zone__pane:not(:has(.compass)) { display: none; }
         ${COL} > .map-zone .map-zone__pane:has(.mini-map--darkness) {
-          display: flex; position: absolute; z-index: 2; left: 0; top: 0; width: calc(100% - 8px - ${NAV}); height: var(--pbn-pic-h, var(--pbn-nav-h, 170px));
+          display: flex; position: absolute; z-index: 2; left: 0; top: 0; width: calc(100% - 8px - ${NAV}); height: var(--pbn-nav-h, 170px);
           justify-content: flex-end; pointer-events: none;
         }
         ${COL} .mini-map--darkness { border: 0; background: none; }
         ${COL} .sewer-darkness { min-height: 0; padding: 22px 12px 10px; border-radius: 0 0 8px 8px; background: linear-gradient(#0000, #000c 45%); }
         ${COL} .darkness-text { color: #c4b49a; font-size: .9rem; }
-        /* Square, and only as wide as the column when names have to fit. */
-        ${COL} .compass { ${NAMES ? 'width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size;' : 'grid-template: repeat(3, 38px) / repeat(3, 38px);'} }
+        /* Square, unless names have to fit. */
+        ${COL} .compass { ${NAMES ? 'width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size;' : 'flex: none; width: 100%; aspect-ratio: 1; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));'} }
         ${COL} .compass .compass__cell { width: 100%; height: 100%; font-size: 13px; overflow: hidden; }
         ${COL} .compass .compass__cell--center { font-size: 15px; }
         ${COL} .pbn-compass-toggle { max-width: none; }
@@ -2222,11 +2222,6 @@
         const pane = col.querySelector('.compass')?.closest('.map-zone__pane');
         const h = pane?.offsetHeight;
         if (h && col.style.getPropertyValue('--pbn-nav-h') !== h + 'px') col.style.setProperty('--pbn-nav-h', h + 'px');
-        const pic = col.querySelector(':scope > .room-image-wrap');
-        if (pic !== picSeen) { if (picSeen) sizes.unobserve(picSeen); picSeen = pic; if (pic) sizes.observe(pic); }
-        const ph = pic?.offsetHeight;
-        if (!ph) col.style.removeProperty('--pbn-pic-h');
-        else if (col.style.getPropertyValue('--pbn-pic-h') !== ph + 'px') col.style.setProperty('--pbn-pic-h', ph + 'px');
       }
 
       let big = null;
@@ -2243,13 +2238,12 @@
         document.body.append(big);
       }
 
-      let col = null, seen = null, timer = null, picSeen = null;
+      let col = null, seen = null, timer = null;
       const sizes = new ResizeObserver(() => { if (col) measure(col); });
       function drop() {
         seen?.disconnect(); sizes.disconnect();
         swap.remove();
-        picSeen = null;
-        ['--pbn-nav-h', '--pbn-pic-h'].forEach(p => col?.style.removeProperty(p));
+        col?.style.removeProperty('--pbn-nav-h');
         col = null;
       }
       function sync() {
