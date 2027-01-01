@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.39.0
+// @version      1.39.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.39.0';
+  const TK_VERSION = '1.39.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2109,12 +2109,14 @@
       //   picture | compass
       //   up/down (the game's own, without Compass Tools)
       //   tabs, line, then the open tab with everything that's left
-      // --pbn-nav-h is the compass's height, --pbn-pic-r the picture's width:height.
-      const PIC = 'min(calc(var(--pbn-nav-h, 170px) * var(--pbn-pic-r, 1.5)), calc(100% - 210px))';
+      // The compass gets what it needs (more with names in it) and the picture the
+      // rest, in the shape it has in the normal layout, and never lower than the compass.
+      // --pbn-nav-h is the compass's height, --pbn-pic-h the picture's.
+      const NAV = NAMES ? 'clamp(210px, 45%, 300px)' : '120px';
       const style = c.addStyle(`
         ${COL} {
           display: grid !important; position: relative; align-content: start; column-gap: 8px;
-          grid-template-columns: ${PIC} minmax(0, 1fr);
+          grid-template-columns: minmax(0, 1fr) ${NAV};
           grid-template-rows: auto auto auto auto minmax(0, 1fr);
         }
         ${COL} > * { grid-column: 1 / -1; grid-row: 5; min-width: 0; }
@@ -2124,13 +2126,13 @@
         ${COL} > .vertical-exits { grid-row: 2; }
         ${COL} > .q-tabs { grid-row: 3; }
         ${COL} > .q-separator { grid-row: 4; }
-        ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
-        ${COL} > .room-image-wrap .room-image { height: 100% !important; }
+        ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; align-self: start; width: 100%; aspect-ratio: 3 / 2; min-height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
+        ${COL} > .room-image-wrap .room-image { position: absolute; inset: 0; height: auto !important; }
         ${COL} > .map-zone { grid-column: 2; grid-row: 1; align-self: start; padding: 0 0 6px; border: 0; background: none; }
         ${COL} > .map-zone .map-zone__label { display: none; }
         ${COL} > .map-zone .map-zone__pane:not(:has(.compass)) { display: none; }
         ${COL} > .map-zone .map-zone__pane:has(.mini-map--darkness) {
-          display: flex; position: absolute; z-index: 2; left: 0; top: 0; width: ${PIC}; height: var(--pbn-nav-h, 170px);
+          display: flex; position: absolute; z-index: 2; left: 0; top: 0; width: calc(100% - 8px - ${NAV}); height: var(--pbn-pic-h, var(--pbn-nav-h, 170px));
           justify-content: flex-end; pointer-events: none;
         }
         ${COL} .mini-map--darkness { border: 0; background: none; }
@@ -2140,7 +2142,11 @@
         ${COL} .compass { ${NAMES ? 'width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size;' : 'grid-template: repeat(3, 38px) / repeat(3, 38px);'} }
         ${COL} .compass .compass__cell { width: 100%; height: 100%; font-size: 13px; overflow: hidden; }
         ${COL} .compass .compass__cell--center { font-size: 15px; }
-        ${COL} .pbn-compass-toggle { max-width: ${NAMES ? 'none' : '210px'}; }
+        ${COL} .pbn-compass-toggle { max-width: none; }
+        ${NAMES ? '' : `/* Walk, Look and Search under each other: that's as wide as the compass. */
+        ${COL} .pbn-compass-toggle:not(.pbn-compass-vertical) { flex-direction: column; }
+        ${COL} .pbn-compass-vertical .pbn-compass-toggle__btn { padding: 5px 0; letter-spacing: 0; }
+        ${COL} .pbn-compass-toggle:not(.pbn-compass-vertical) .pbn-compass-toggle__btn + .pbn-compass-toggle__btn { border-left: 0; border-top: 1px solid #9e2b2b59; }`}
         /* A room that the map shows, but no way to it: never named. */
         ${COL} .compass .compass__cell--closed[data-pbn-shut] { background-color: #1d1712; border: 1px dashed #5a4a38; color: #8a7a68; }
         ${NAMES ? `@container pbn-compass (min-width: 225px) {
@@ -2216,11 +2222,11 @@
         const pane = col.querySelector('.compass')?.closest('.map-zone__pane');
         const h = pane?.offsetHeight;
         if (h && col.style.getPropertyValue('--pbn-nav-h') !== h + 'px') col.style.setProperty('--pbn-nav-h', h + 'px');
-        const img = col.querySelector('.room-image img');
-        if (img?.naturalWidth && img.naturalHeight) {
-          const r = Math.min(2.4, Math.max(.7, img.naturalWidth / img.naturalHeight)).toFixed(3);
-          if (col.style.getPropertyValue('--pbn-pic-r') !== r) col.style.setProperty('--pbn-pic-r', r);
-        }
+        const pic = col.querySelector(':scope > .room-image-wrap');
+        if (pic !== picSeen) { if (picSeen) sizes.unobserve(picSeen); picSeen = pic; if (pic) sizes.observe(pic); }
+        const ph = pic?.offsetHeight;
+        if (!ph) col.style.removeProperty('--pbn-pic-h');
+        else if (col.style.getPropertyValue('--pbn-pic-h') !== ph + 'px') col.style.setProperty('--pbn-pic-h', ph + 'px');
       }
 
       let big = null;
@@ -2237,14 +2243,13 @@
         document.body.append(big);
       }
 
-      let col = null, seen = null, timer = null;
+      let col = null, seen = null, timer = null, picSeen = null;
       const sizes = new ResizeObserver(() => { if (col) measure(col); });
-      const onLoad = () => { if (col) measure(col); };
       function drop() {
         seen?.disconnect(); sizes.disconnect();
-        col?.removeEventListener('load', onLoad, true);
         swap.remove();
-        ['--pbn-nav-h', '--pbn-pic-r'].forEach(p => col?.style.removeProperty(p));
+        picSeen = null;
+        ['--pbn-nav-h', '--pbn-pic-h'].forEach(p => col?.style.removeProperty(p));
         col = null;
       }
       function sync() {
@@ -2259,7 +2264,6 @@
         seen.observe(zone, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-label'] });
         const pane = zone.querySelector('.compass')?.closest('.map-zone__pane');
         if (pane) sizes.observe(pane);
-        col.addEventListener('load', onLoad, true); // the next room's picture
         col.append(swap);
         label(col);
         measure(col);
