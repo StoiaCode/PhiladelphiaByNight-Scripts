@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.38.0
+// @version      1.38.1
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.38.0';
+  const TK_VERSION = '1.38.1';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -1934,9 +1934,14 @@
       `);
 
       function applyTooltips(compass) {
-        compass.querySelectorAll('.compass__cell--open').forEach(btn => {
-          const m = (btn.getAttribute('aria-label') || '').match(/^Go \w+ to (.+)$/i);
-          if (m) btn.title = m[1];
+        compass.querySelectorAll('.compass__cell').forEach(btn => {
+          const m = btn.matches('.compass__cell--open') && (btn.getAttribute('aria-label') || '').match(/^Go \w+ to (.+)$/i);
+          if (m) { btn.title = btn.dataset.pbnTip = m[1]; return; }
+          // The exit is gone: so is the name we put there (the game doesn't know about it).
+          if (btn.dataset.pbnTip) {
+            if (btn.title === btn.dataset.pbnTip) btn.removeAttribute('title');
+            delete btn.dataset.pbnTip;
+          }
         });
         const center = compass.querySelector('.compass__cell--center');
         if (center) center.title = 'Look around';
@@ -2091,10 +2096,10 @@
     note: 'Click the room picture to see it in full.',
     defaultOff: true,
     settings: [
-      { key: 'names', label: 'Room names in the compass, where the column is wide enough', type: 'toggle', default: true },
+      { key: 'names', label: 'Room names in the compass, where the column is wide enough', type: 'toggle', default: false },
     ],
     start(c) {
-      const NAMES = opt('side-panel', 'names', true);
+      const NAMES = opt('side-panel', 'names', false);
       const COL = 'main.q-page > .play-sidebar-column';
       // Both grids have the same nine places. The compass stays and takes over
       // what only the map knew: a room with no way to it from here. The map
@@ -2132,8 +2137,8 @@
         ${COL} .compass .compass__cell { width: 100%; height: 100%; font-size: 13px; overflow: hidden; }
         ${COL} .compass .compass__cell--center { font-size: 15px; }
         ${COL} .pbn-compass-toggle { max-width: none; }
-        /* A room that the map shows, but no way to it. */
-        ${COL} .compass .compass__cell--closed[data-pbn-room] { background-color: #1d1712; border: 1px dashed #5a4a38; color: #8a7a68; }
+        /* A room that the map shows, but no way to it: never named. */
+        ${COL} .compass .compass__cell--closed[data-pbn-shut] { background-color: #1d1712; border: 1px dashed #5a4a38; color: #8a7a68; }
         ${NAMES ? `@container pbn-compass (min-width: 225px) {
           ${COL} .compass .compass__cell[data-pbn-room] { font-size: 0; }
           ${COL} .compass .compass__cell[data-pbn-room]::after {
@@ -2147,27 +2152,25 @@
 
       // "Go north to Some Street (locked)" on the compass, "North: Some Street" on the map.
       const nameIn = cell => {
+        if (!cell.matches('.compass__cell--open, .compass__cell--aerial-open')) return ''; // only where you can go
         const t = cell.getAttribute('aria-label') || '';
         const go = t.match(/^Go \w+ to (.+)$/);
         return go ? go[1].replace(/ \((?:aerial|aerial, needs Flight)\)/, '').replace(/ \((?:locked|door smashed open)\)$/, '').trim() : '';
       };
-      const setRoom = (cell, text) => { if ((cell.dataset.pbnRoom || '') !== text) { if (text) cell.dataset.pbnRoom = text; else delete cell.dataset.pbnRoom; } };
-      const SIDES = ['northwest', 'north', 'northeast', 'west', 'east', 'southwest', 'south', 'southeast'];
+      const mark = (cell, key, text) => { if ((cell.dataset[key] || '') !== text) { if (text) cell.dataset[key] = text; else delete cell.dataset[key]; } };
       function label(col) {
-        const onMap = {};
+        const onMap = new Set();
         col.querySelectorAll('.mini-map__cell--room').forEach(cell => {
           const m = (cell.getAttribute('aria-label') || '').match(/^(\w+): (.+)$/);
-          if (m) onMap[m[1].toLowerCase()] = m[2];
+          if (m) onMap.add(m[1].toLowerCase());
         });
         const cells = [...col.querySelectorAll('.compass .compass__cell:not(.compass__cell--center)')];
         cells.forEach(cell => {
           const name = nameIn(cell);
           const dir = (cell.getAttribute('aria-label') || '').match(/^(\w+): no exit$/)?.[1].toLowerCase();
-          const shut = dir && SIDES.includes(dir) ? onMap[dir] : '';
-          const mark = name ? cell.textContent.trim().replace(/^[NESW]+/, '') : ''; // * † = × as the game adds them
-          setRoom(cell, name ? name + (mark ? ' ' + mark : '') : shut || '');
-          if (shut) cell.title = shut + ' (no exit that way)';
-          else if (/\(no exit that way\)$/.test(cell.title)) cell.title = '';
+          const sign = name ? cell.textContent.trim().replace(/^[NESW]+/, '') : ''; // * † = × as the game adds them
+          mark(cell, 'pbnRoom', name ? name + (sign ? ' ' + sign : '') : '');
+          mark(cell, 'pbnShut', dir && onMap.has(dir) ? '1' : '');
         });
       }
       function measure(col) {

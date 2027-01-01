@@ -267,9 +267,9 @@ Makes room in the side panel. The area map and the compass become one, the room
 picture sits next to it at the same height, and *Info / Actions / Settings*
 move up into the space that frees.
 
-- **Room names** are written in the compass where the column is wide enough
-  (there's a switch for that). Hover a direction for the full name.
 - A room the map shows but you can't walk to has a dashed border.
+- **Room names** can be written in the compass where the column is wide enough
+  (a switch in the panel, off by default), for the directions you can take.
 - Click the room picture to see it in full; click again or press Escape to
   close it.
 - Where it's too dark to see the map, the text about it runs over the picture.
