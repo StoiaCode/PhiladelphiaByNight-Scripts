@@ -22,6 +22,7 @@ account or server.
   - [Word filter (toolkit only)](#word-filter-toolkit-only)
 - [PbN Chat Timestamps](#pbn-chat-timestamps)
 - [PbN Compass Tools](#pbn-compass-tools)
+- [Compact Side Panel (toolkit only, off by default)](#compact-side-panel-toolkit-only-off-by-default)
 - [PbN Character Cards](#pbn-character-cards)
 - [PbN Description Presets](#pbn-description-presets)
 - [PbN Language Switcher](#pbn-language-switcher)
@@ -257,6 +258,21 @@ real time isn't known. Save Log doesn't copy these stamps; it has its own.
   game's own buttons vanish when there's no vertical exit). In Walk mode a
   missing exit is greyed out, and locked, broken and flight exits keep the
   game's colours.
+
+---
+
+## Compact Side Panel (toolkit only, off by default)
+
+Makes room in the side panel. The area map and the compass become one, the room
+picture sits next to it at the same height, and *Info / Actions / Settings*
+move up into the space that frees.
+
+- **Room names** are written in the compass where the column is wide enough
+  (there's a switch for that). Hover a direction for the full name.
+- A room the map shows but you can't walk to has a dashed border.
+- Click the room picture to see it in full; click again or press Escape to
+  close it.
+- Where it's too dark to see the map, the text about it runs over the picture.
 
 ---
 

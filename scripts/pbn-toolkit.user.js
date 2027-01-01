@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.37.0
+// @version      1.38.0
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.37.0';
+  const TK_VERSION = '1.38.0';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2077,6 +2077,161 @@
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-label'] });
         mountAll();
       }, () => { if (observer) { observer.disconnect(); observer = null; } });
+    },
+  });
+
+  // ==========================================================================
+  // MODULE: Compact Side Panel
+  // ==========================================================================
+
+  defineModule({
+    id: 'side-panel',
+    name: 'Compact Side Panel',
+    description: 'Area map and compass become one, with the room picture next to it, and Info / Actions / Settings move up into the space that frees.',
+    note: 'Click the room picture to see it in full.',
+    defaultOff: true,
+    settings: [
+      { key: 'names', label: 'Room names in the compass, where the column is wide enough', type: 'toggle', default: true },
+    ],
+    start(c) {
+      const NAMES = opt('side-panel', 'names', true);
+      const COL = 'main.q-page > .play-sidebar-column';
+      // Both grids have the same nine places. The compass stays and takes over
+      // what only the map knew: a room with no way to it from here. The map
+      // itself is hidden, except for its text when it's too dark to see.
+      // Nothing is moved in the page; the column is laid out as a grid instead:
+      //   picture | compass
+      //   up/down (the game's own, without Compass Tools)
+      //   tabs, line, then the open tab with everything that's left
+      // --pbn-nav-h is the compass's height, --pbn-pic-r the picture's width:height.
+      const PIC = 'min(calc(var(--pbn-nav-h, 170px) * var(--pbn-pic-r, 1.5)), calc(100% - 210px))';
+      const style = c.addStyle(`
+        ${COL} {
+          display: grid !important; position: relative; align-content: start; column-gap: 8px;
+          grid-template-columns: ${PIC} minmax(0, 1fr);
+          grid-template-rows: auto auto auto auto minmax(0, 1fr);
+        }
+        ${COL} > * { grid-column: 1 / -1; grid-row: 5; min-width: 0; }
+        ${COL} > .pbn-shot-cover { grid-area: auto; }
+        ${COL} > .vertical-exits { grid-row: 2; }
+        ${COL} > .q-tabs { grid-row: 3; }
+        ${COL} > .q-separator { grid-row: 4; }
+        ${COL} > .room-image-wrap { grid-column: 1; grid-row: 1; height: var(--pbn-nav-h, 170px); margin: 0 0 6px !important; box-sizing: border-box; cursor: zoom-in; }
+        ${COL} > .room-image-wrap .room-image { height: 100% !important; }
+        ${COL} > .map-zone { grid-column: 2; grid-row: 1; align-self: start; padding: 0 0 6px; border: 0; background: none; }
+        ${COL} > .map-zone .map-zone__label { display: none; }
+        ${COL} > .map-zone .map-zone__pane:not(:has(.compass)) { display: none; }
+        ${COL} > .map-zone .map-zone__pane:has(.mini-map--darkness) {
+          display: flex; position: absolute; z-index: 2; left: 0; top: 0; width: ${PIC}; height: var(--pbn-nav-h, 170px);
+          justify-content: flex-end; pointer-events: none;
+        }
+        ${COL} .mini-map--darkness { border: 0; background: none; }
+        ${COL} .sewer-darkness { min-height: 0; padding: 22px 12px 10px; border-radius: 0 0 8px 8px; background: linear-gradient(#0000, #000c 45%); }
+        ${COL} .darkness-text { color: #c4b49a; font-size: .9rem; }
+        ${COL} .compass { width: 100%; grid-template: repeat(3, 38px) / repeat(3, minmax(0, 1fr)); container: pbn-compass / inline-size; }
+        ${COL} .compass .compass__cell { width: 100%; height: 100%; font-size: 13px; overflow: hidden; }
+        ${COL} .compass .compass__cell--center { font-size: 15px; }
+        ${COL} .pbn-compass-toggle { max-width: none; }
+        /* A room that the map shows, but no way to it. */
+        ${COL} .compass .compass__cell--closed[data-pbn-room] { background-color: #1d1712; border: 1px dashed #5a4a38; color: #8a7a68; }
+        ${NAMES ? `@container pbn-compass (min-width: 225px) {
+          ${COL} .compass .compass__cell[data-pbn-room] { font-size: 0; }
+          ${COL} .compass .compass__cell[data-pbn-room]::after {
+            content: attr(data-pbn-room); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+            padding: 0 3px; font: 600 12.5px/1.2 system-ui, 'Segoe UI', sans-serif; letter-spacing: 0; text-align: center; overflow-wrap: anywhere;
+          }
+        }` : ''}
+        #pbn-room-pic { position: fixed; inset: 0; z-index: 7000; display: flex; align-items: center; justify-content: center; background: #000d; cursor: zoom-out; }
+        #pbn-room-pic img { max-width: 94vw; max-height: 94vh; border: 1px solid #5a1212; border-radius: 6px; }
+      `, { disabled: true });
+
+      // "Go north to Some Street (locked)" on the compass, "North: Some Street" on the map.
+      const nameIn = cell => {
+        const t = cell.getAttribute('aria-label') || '';
+        const go = t.match(/^Go \w+ to (.+)$/);
+        return go ? go[1].replace(/ \((?:aerial|aerial, needs Flight)\)/, '').replace(/ \((?:locked|door smashed open)\)$/, '').trim() : '';
+      };
+      const setRoom = (cell, text) => { if ((cell.dataset.pbnRoom || '') !== text) { if (text) cell.dataset.pbnRoom = text; else delete cell.dataset.pbnRoom; } };
+      const SIDES = ['northwest', 'north', 'northeast', 'west', 'east', 'southwest', 'south', 'southeast'];
+      function label(col) {
+        const onMap = {};
+        col.querySelectorAll('.mini-map__cell--room').forEach(cell => {
+          const m = (cell.getAttribute('aria-label') || '').match(/^(\w+): (.+)$/);
+          if (m) onMap[m[1].toLowerCase()] = m[2];
+        });
+        const cells = [...col.querySelectorAll('.compass .compass__cell:not(.compass__cell--center)')];
+        cells.forEach(cell => {
+          const name = nameIn(cell);
+          const dir = (cell.getAttribute('aria-label') || '').match(/^(\w+): no exit$/)?.[1].toLowerCase();
+          const shut = dir && SIDES.includes(dir) ? onMap[dir] : '';
+          const mark = name ? cell.textContent.trim().replace(/^[NESW]+/, '') : ''; // * † = × as the game adds them
+          setRoom(cell, name ? name + (mark ? ' ' + mark : '') : shut || '');
+          if (shut) cell.title = shut + ' (no exit that way)';
+          else if (/\(no exit that way\)$/.test(cell.title)) cell.title = '';
+        });
+      }
+      function measure(col) {
+        const pane = col.querySelector('.compass')?.closest('.map-zone__pane');
+        const h = pane?.offsetHeight;
+        if (h && col.style.getPropertyValue('--pbn-nav-h') !== h + 'px') col.style.setProperty('--pbn-nav-h', h + 'px');
+        const img = col.querySelector('.room-image img');
+        if (img?.naturalWidth && img.naturalHeight) {
+          const r = Math.min(2.4, Math.max(.7, img.naturalWidth / img.naturalHeight)).toFixed(3);
+          if (col.style.getPropertyValue('--pbn-pic-r') !== r) col.style.setProperty('--pbn-pic-r', r);
+        }
+      }
+
+      let big = null;
+      function closeBig() { big?.remove(); big = null; document.removeEventListener('keydown', onKey, true); }
+      function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeBig(); } }
+      function onClick(e) {
+        const wrap = e.target.closest?.(COL + ' > .room-image-wrap');
+        if (!wrap || e.target.closest('button') || document.querySelector('.pbn-broom')) return;
+        const src = wrap.querySelector('.room-image img')?.currentSrc;
+        if (!src || big) return;
+        big = c.el('div', { id: 'pbn-room-pic', title: 'Click to close' }, c.el('img', { src, alt: 'Room picture' }));
+        big.addEventListener('click', closeBig);
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(big);
+      }
+
+      let col = null, seen = null, timer = null;
+      const sizes = new ResizeObserver(() => { if (col) measure(col); });
+      const onLoad = () => { if (col) measure(col); };
+      function drop() {
+        seen?.disconnect(); sizes.disconnect();
+        col?.removeEventListener('load', onLoad, true);
+        ['--pbn-nav-h', '--pbn-pic-r'].forEach(p => col?.style.removeProperty(p));
+        col = null;
+      }
+      function sync() {
+        const now = document.querySelector(COL);
+        const zone = now?.querySelector(':scope > .map-zone');
+        if (now === col && (!col || zone === col._pbnZone)) return;
+        drop();
+        if (!now || !zone) return;
+        col = now;
+        col._pbnZone = zone;
+        seen = new MutationObserver(() => { label(col); measure(col); });
+        seen.observe(zone, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-label'] });
+        const pane = zone.querySelector('.compass')?.closest('.map-zone__pane');
+        if (pane) sizes.observe(pane);
+        col.addEventListener('load', onLoad, true); // the next room's picture
+        label(col);
+        measure(col);
+      }
+      c.onRoute(c.isPlay, () => {
+        style.disabled = false;
+        sync();
+        timer = setInterval(sync, 1000);
+        document.addEventListener('click', onClick);
+      }, () => {
+        style.disabled = true;
+        clearInterval(timer);
+        document.removeEventListener('click', onClick);
+        closeBig();
+        drop();
+      });
     },
   });
 
