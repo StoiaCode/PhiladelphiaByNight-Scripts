@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PbN Toolkit
 // @namespace    stoia.red
-// @version      1.38.3
+// @version      1.38.4
 // @description  All the PbN userscripts in one, each switchable, with a settings panel (in-game Settings tab → Open PbN Toolkit).
 // @match        https://philadelphiabynight.net/*
 // @match        https://map.stoia.red/*
@@ -19,7 +19,7 @@
     return;
   }
 
-  const TK_VERSION = '1.38.3';
+  const TK_VERSION = '1.38.4';
   const SETTINGS_KEY = 'pbn-toolkit';
   const LOG = (...a) => console.warn('[PbN Toolkit]', ...a);
 
@@ -2101,6 +2101,7 @@
     start(c) {
       const NAMES = opt('side-panel', 'names', false);
       const COL = 'main.q-page > .play-sidebar-column';
+      const LOCKED = isEnabled('layout-lock') || legacyState('layout-lock') === 'running'; // the page doesn't scroll, the open tab does
       // Both grids have the same nine places. The compass stays and takes over
       // what only the map knew: a room with no way to it from here. The map
       // itself is hidden, except for its text when it's too dark to see.
@@ -2117,6 +2118,8 @@
           grid-template-rows: auto auto auto auto minmax(0, 1fr);
         }
         ${COL} > * { grid-column: 1 / -1; grid-row: 5; min-width: 0; }
+        /* A long tab must not stretch the column past the window: it gets what's left and scrolls. */
+        ${LOCKED ? `@media (min-width: 1024px) { ${COL} > :is(.opt-container, #pbn-dossier) { contain: size; } }` : ''}
         ${COL} > .pbn-shot-cover { grid-area: auto; }
         ${COL} > .vertical-exits { grid-row: 2; }
         ${COL} > .q-tabs { grid-row: 3; }
